@@ -384,6 +384,42 @@ test('a late joiner after the draw, patched, or everyone redrawn', async () => {
   assert.equal((await get(`/api/h/${host}`)).draw.round, 2);
 });
 
+// The host page promises it: "draw now: whoever joins later sees their person straight away".
+for (const moment of ['quiet', 'live']) {
+  test(`a ${moment} draw with a name not yet claimed: in the draw, the door opens once it's claimed`, async () => {
+    const { group, host, me } = await make({ moment });
+    const keys = { Anna: me, ...(await everyone(group, ['Ben', 'Carla', 'David'])) };
+    assert.equal((await post(`/api/h/${host}/draw`)).status, 200);
+    if (moment === 'live') clock += 5 * STAGE_PER + STAGE_TAIL + 1;
+    let santa = null;
+    for (const key of Object.values(keys)) {
+      const { recipient } = await (await post(`/api/p/${key}/reveal`)).json();
+      if (recipient.name === 'Elif') {
+        santa = key;
+        assert.deepEqual(recipient.wishes, []);
+      }
+    }
+    assert.ok(santa, 'someone drew Elif');
+
+    clock += 3_600_000;
+    const elif = await claim(group, 'Elif');
+    const view = await get(`/api/p/${elif}`);
+    assert.equal(view.me.inDraw, true);
+    assert.equal(view.me.changed, false);
+    const res = await post(`/api/p/${elif}/reveal`);
+    assert.equal(res.status, 200);
+    assert.notEqual((await res.json()).recipient.name, 'Elif');
+
+    // Wishes written after the draw reach whoever drew her, marked as new; nobody's draw changed.
+    clock += 60_000;
+    assert.equal((await post(`/api/p/${elif}/me`, { wishes: [{ t: 'Socken' }] })).status, 200);
+    assert.equal((await get(`/api/p/${santa}`)).me.wishesChanged, true);
+    const again = await (await post(`/api/p/${santa}/reveal`)).json();
+    assert.deepEqual(again.recipient.wishes.map((w) => w.t), ['Socken']);
+    for (const k of Object.values(keys)) assert.equal((await get(`/api/p/${k}`)).me.changed, false);
+  });
+}
+
 test('households changed after the draw: kept if the draw still holds, else a redraw', async () => {
   for (let i = 0; i < 6; i++) {
     const { group, host, me } = await make();
