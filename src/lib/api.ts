@@ -4,6 +4,9 @@
 export type Handover = 'party' | 'post';
 export type Wish = { t: string; l: string };
 
+export type Gifts = 'classic' | 'motto' | 'junk';
+export type Sender = 'secret' | 'named';
+
 export interface Details {
   name: string;
   host: string;
@@ -15,6 +18,11 @@ export interface Details {
   lang: 'de' | 'en';
   practice: boolean;
   handover: Handover;
+  /** Classic (with wishes), a motto, or Schrottwichteln (no wishes, no budget). */
+  gifts: Gifts;
+  motto: string;
+  /** Secretly or with a name tag; null for a group from before the host could say. */
+  sender: Sender | null;
   shape: 'chain' | 'any';
   moment: 'quiet' | 'live';
   deleteAt: number;
@@ -65,6 +73,7 @@ export interface PersonView extends Common {
     inDraw: boolean;
     changed: boolean;
     wishesChanged: boolean;
+    rulesChanged: boolean;
   };
   people: Roll[];
 }

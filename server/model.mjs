@@ -4,7 +4,9 @@
 // The group (one JSON document per row):
 //   { name, party 'YYYY-MM-DD', time 'HH:MM' | '', place, budget cents | null, note,
 //     handover 'party' | 'post' (the default), shape 'chain' | 'any', moment 'quiet' | 'live',
-//     selfAdd, lang 'de' | 'en', practice, created,
+//     gifts 'classic' | 'motto' | 'junk' (Schrottwichteln: no wishes, no budget), motto,
+//     sender 'secret' | 'named' (groups from before 2026-12-08 have none: not said),
+//     rulesAt (gifts, motto or sender last changed after the draw), selfAdd, lang 'de' | 'en', practice, created,
 //     people: [Person], households: [[id, …]], draw: null | { at, shape, how, round, pairs }, log }
 // A person:
 //   { id, name, host, dummy, joinedAt (claimed), handover, address, wishes [{ t, l }], not,
@@ -15,7 +17,7 @@
 
 import { possible } from '../shared/draw.mjs';
 
-export const LIMITS = { people: 100, name: 40, groupName: 60, place: 120, note: 600, wishes: 8, wish: 120, link: 500, address: 300, nots: 5, not: 200, log: 300 };
+export const LIMITS = { people: 100, name: 40, groupName: 60, place: 120, note: 600, motto: 80, wishes: 8, wish: 120, link: 500, address: 300, nots: 5, not: 200, log: 300 };
 const DAY = 86_400_000;
 /** Everything goes 30 days after the party; a practice group after a day. */
 export const KEEP_DAYS = 30;
@@ -130,6 +132,16 @@ export function cleanSettings(body, current, { now = Date.now(), creating = fals
     if (body.handover !== 'party' && body.handover !== 'post') throw bad('handover');
     out.handover = body.handover;
   }
+  if ('gifts' in body) {
+    if (!['classic', 'motto', 'junk'].includes(body.gifts)) throw bad('gifts');
+    out.gifts = body.gifts;
+  }
+  if ('motto' in body) out.motto = text(body.motto, LIMITS.motto, 'motto');
+  if ((out.gifts ?? current?.gifts) === 'motto' && !(out.motto ?? current?.motto)) throw bad('motto');
+  if ('sender' in body) {
+    if (body.sender !== 'secret' && body.sender !== 'named') throw bad('sender');
+    out.sender = body.sender;
+  }
   if ('shape' in body) {
     if (body.shape !== 'chain' && body.shape !== 'any') throw bad('shape');
     if (current?.draw && body.shape !== current.shape) throw new HttpError(409, 'drawn');
@@ -189,6 +201,9 @@ export function log(doc, t, extra = {}, now = Date.now()) {
 
 const handoverOf = (doc, p) => p.handover ?? doc.handover;
 
+/** Schrottwichteln: nobody wishes for anything, and there's no budget. */
+export const isJunk = (doc) => doc.gifts === 'junk';
+
 /** The event details every link shows. */
 function details(doc, row) {
   return {
@@ -197,8 +212,11 @@ function details(doc, row) {
     party: doc.party,
     time: doc.time,
     place: doc.place,
-    budget: doc.budget,
+    budget: isJunk(doc) ? null : doc.budget,
     note: doc.note,
+    gifts: doc.gifts ?? 'classic',
+    motto: doc.gifts === 'motto' ? (doc.motto ?? '') : '',
+    sender: doc.sender ?? null,
     lang: doc.lang,
     practice: doc.practice,
     handover: doc.handover,
@@ -240,22 +258,26 @@ export function personView(doc, row, id, groupKey, stage) {
       incoming: !!me.posted,
       inDraw: !!doc.draw && id in doc.draw.pairs,
       changed: !!me.changedAt,
-      wishesChanged: !!(recipient && me.seenAt && recipient.wishesAt && recipient.wishesAt > me.seenAt),
+      wishesChanged: !isJunk(doc) && !!(recipient && me.seenAt && recipient.wishesAt && recipient.wishesAt > me.seenAt),
+      rulesChanged: rulesChanged(doc, me),
     },
     people: roll(doc),
     stage,
   };
 }
 
-/** The person someone drew, for their reveal. */
-export function recipientView(doc, recipient, budget = doc.budget) {
+/** The organiser changed the kind of gifts, the motto or the sender after this person last looked. */
+export const rulesChanged = (doc, me) => !!(doc.draw && doc.rulesAt && me.seenAt && doc.rulesAt > me.seenAt);
+
+/** The person someone drew, for their reveal. Their wishes stay kept, unshown, in Schrottwichteln. */
+export function recipientView(doc, recipient, budget = isJunk(doc) ? null : doc.budget) {
   const post = handoverOf(doc, recipient) === 'post';
   return {
     id: recipient.id,
     name: recipient.name,
     handover: handoverOf(doc, recipient),
     address: post ? recipient.address : '',
-    wishes: recipient.wishes,
+    wishes: isJunk(doc) ? [] : recipient.wishes,
     not: notsOf(recipient),
     budget,
   };

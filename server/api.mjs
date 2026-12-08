@@ -33,11 +33,13 @@ import {
   deleteAt,
   groupView,
   hostView,
+  isJunk,
   log,
   notsOf,
   person,
   personView,
   recipientView,
+  rulesChanged,
   sameName,
   today,
 } from './model.mjs';
@@ -240,6 +242,9 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
       budget: null,
       note: '',
       handover: 'party',
+      gifts: 'classic',
+      motto: '',
+      sender: 'secret',
       shape: 'chain',
       moment: 'quiet',
       selfAdd: true,
@@ -427,7 +432,13 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
 
     switch (action) {
       case 'settings': {
+        const rules = () => JSON.stringify([doc.gifts ?? 'classic', doc.gifts === 'motto' ? doc.motto : '', doc.sender ?? null]);
+        const before = rules();
         Object.assign(doc, cleanSettings(body, { ...doc, shape: doc.draw ? doc.draw.shape : doc.shape }, { now: t }));
+        if (rules() !== before) {
+          log(doc, 'rules', {}, t);
+          if (doc.draw) doc.rulesAt = t;
+        }
         commit(r);
         return json(res, 200, { ok: true });
       }
@@ -641,14 +652,15 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
       if (!doc.draw || !(me.id in doc.draw.pairs)) throw new HttpError(409, 'not drawn');
       if (stageOf(doc)) throw new HttpError(425, 'stage', { until: doc.draw.until });
       const recipient = doc.people.find((p) => p.id === doc.draw.pairs[me.id]);
-      const wishesChanged = !!(me.seenAt && recipient.wishesAt && recipient.wishesAt > me.seenAt);
+      const wishesChanged = !isJunk(doc) && !!(me.seenAt && recipient.wishesAt && recipient.wishesAt > me.seenAt);
+      const rulesWereChanged = rulesChanged(doc, me);
       const visible = !me.openedAt || me.changedAt;
       me.openedAt ??= t;
       me.seenAt = t;
       me.changedAt = null;
       if (visible) commit(r);
       else saveQuietly(r);
-      return json(res, 200, { recipient: recipientView(doc, recipient), wishesChanged, ready: !!me.ready, posted: !!recipient.posted });
+      return json(res, 200, { recipient: recipientView(doc, recipient), wishesChanged, rulesChanged: rulesWereChanged, ready: !!me.ready, posted: !!recipient.posted });
     }
     if (action === 'steps') {
       if (!doc.draw || !(me.id in doc.draw.pairs)) throw new HttpError(409, 'not drawn');

@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { randomInt } from 'node:crypto';
 import { openStore } from '../server/store.mjs';
 import { createApi, STAGE_PER, STAGE_TAIL } from '../server/api.mjs';
 import { valid } from '../shared/draw.mjs';
@@ -8,7 +9,28 @@ import { PRACTICE_CODE } from '../server/practice.mjs';
 import { notsOf } from '../server/model.mjs';
 
 let server, base, api, store, clock;
+/** The server's random source, like the clock: crypto unless a test seeds it. */
+let random = randomInt;
 const DAY = 86_400_000;
+
+/** A seeded source (mulberry32 words, rejected like crypto's), so a test that depends on luck runs the same every time. */
+function seeded(seed) {
+  let a = seed >>> 0;
+  const word = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return (t ^ (t >>> 14)) >>> 0;
+  };
+  return (n) => {
+    const limit = Math.floor(2 ** 32 / n) * n;
+    let w;
+    do w = word();
+    while (w >= limit);
+    return w % n;
+  };
+}
 
 /** A date `days` from the clock's today, as the form sends it. */
 const inDays = (days) => new Date(clock + days * DAY).toISOString().slice(0, 10);
@@ -16,7 +38,7 @@ const inDays = (days) => new Date(clock + days * DAY).toISOString().slice(0, 10)
 before(async () => {
   clock = Date.UTC(2026, 10, 20, 10);
   store = openStore(':memory:');
-  api = createApi({ store, now: () => clock, timers: false });
+  api = createApi({ store, now: () => clock, random: (n) => random(n), timers: false });
   server = http.createServer(async (req, res) => {
     if (!(await api.handle(req, res, new URL(req.url, 'http://x')))) res.writeHead(404).end();
   });
@@ -420,6 +442,50 @@ for (const moment of ['quiet', 'live']) {
   });
 }
 
+test('the kind of gifts and the sender: set by the host, shown to everyone, a change after the draw flagged', async () => {
+  const { group, host, me } = await make();
+  const g = (await get(`/api/h/${host}`)).group;
+  assert.deepEqual([g.gifts, g.motto, g.sender, g.budget], ['classic', '', 'secret', 2500]);
+  assert.equal((await post(`/api/h/${host}/settings`, { gifts: 'motto' })).status, 400);
+  assert.equal((await post(`/api/h/${host}/settings`, { sender: 'anonymous' })).status, 400);
+  assert.equal((await post(`/api/h/${host}/settings`, { gifts: 'motto', motto: 'Selbstgemacht', sender: 'named' })).status, 200);
+  const shown = (await get(`/api/g/${group}`)).group;
+  assert.deepEqual([shown.gifts, shown.motto, shown.sender], ['motto', 'Selbstgemacht', 'named']);
+
+  const keys = { Anna: me, ...(await everyone(group)) };
+  for (const k of Object.values(keys)) await post(`/api/p/${k}/me`, { wishes: [{ t: 'Tee' }], not: ['Alkohol'] });
+  await post(`/api/h/${host}/draw`);
+  for (const k of Object.values(keys)) await post(`/api/p/${k}/reveal`);
+  assert.equal((await get(`/api/p/${me}`)).me.rulesChanged, false);
+
+  // Schrottwichteln after the draw: no wishes and no budget shown, the rather-nots stay, everyone told once.
+  clock += 60_000;
+  assert.equal((await post(`/api/h/${host}/settings`, { gifts: 'junk' })).status, 200);
+  const view = await get(`/api/p/${me}`);
+  assert.equal(view.me.rulesChanged, true);
+  assert.equal(view.group.budget, null);
+  assert.equal(view.group.motto, '');
+  const junk = await (await post(`/api/p/${me}/reveal`)).json();
+  assert.equal(junk.rulesChanged, true);
+  assert.deepEqual(junk.recipient.wishes, []);
+  assert.deepEqual(junk.recipient.not, ['Alkohol']);
+  assert.equal(junk.recipient.budget, null);
+  assert.equal((await get(`/api/p/${me}`)).me.rulesChanged, false);
+  assert.equal((await get(`/api/p/${keys.Ben}`)).me.rulesChanged, true);
+
+  // Back to classic: the wishes were only hidden.
+  clock += 60_000;
+  await post(`/api/h/${host}/settings`, { gifts: 'classic' });
+  const back = await (await post(`/api/p/${me}/reveal`)).json();
+  assert.deepEqual(back.recipient.wishes.map((w) => w.t), ['Tee']);
+  assert.equal(back.recipient.budget, 2500);
+  // Saving the party's details unchanged flags nothing.
+  await post(`/api/p/${keys.Ben}/reveal`);
+  clock += 60_000;
+  await post(`/api/h/${host}/settings`, { place: 'Kantine', gifts: 'classic', sender: 'named' });
+  assert.equal((await get(`/api/p/${keys.Ben}`)).me.rulesChanged, false);
+});
+
 test('households changed after the draw: kept if the draw still holds, else a redraw', async () => {
   for (let i = 0; i < 6; i++) {
     const { group, host, me } = await make();
@@ -461,8 +527,11 @@ test('the host deletes a group: every link stops at once', async () => {
   for (const path of [`/api/g/${group}`, `/api/h/${host}`, `/api/p/${me}`]) assert.equal((await fetch(base + path)).status, 404);
 });
 
-test('a practice run: made-up colleagues join, wish, open and tick on their own', async () => {
+test('a practice run: made-up colleagues join, wish, open and tick on their own', async (t) => {
   const start = clock;
+  // The dummies' timings are random; seeded, the counts below are the same on every run.
+  random = seeded(20261208);
+  t.after(() => (random = randomInt));
   const res = await post('/api/groups', { practice: true, host: { name: 'Mia' }, lang: 'en' }, { 'cf-connecting-ip': '10.3.0.1' });
   assert.equal(res.status, 201);
   const { host, me } = await res.json();

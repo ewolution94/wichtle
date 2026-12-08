@@ -21,7 +21,7 @@
   import RoleTabs from './RoleTabs.svelte';
   import Steps from './Steps.svelte';
   import Now from './Now.svelte';
-  import { ApiError, post, type HostPerson, type HostView, type LogLine } from '../lib/api.ts';
+  import { ApiError, post, type Gifts, type HostPerson, type HostView, type LogLine, type Sender } from '../lib/api.ts';
   import { Loader } from '../lib/loader.svelte.ts';
   import { byGroup, byKey, forget, remember } from '../lib/known.svelte.ts';
   import { go, linkTo } from '../lib/router.svelte.ts';
@@ -310,7 +310,7 @@
   // ---- the party's details ----
 
   let editing = $state(false);
-  let edit = $state({ name: '', party: '', time: '', place: '', budget: '', note: '', handover: 'post' as 'party' | 'post', selfAdd: true });
+  let edit = $state({ name: '', party: '', time: '', place: '', budget: '', note: '', handover: 'post' as 'party' | 'post', gifts: 'classic' as Gifts, motto: '', sender: 'secret' as Sender, selfAdd: true });
   let editButton: HTMLElement | undefined = $state();
   const editCents = $derived(parseBudget(edit.budget));
 
@@ -324,6 +324,10 @@
       budget: g.budget === null ? '' : price(g.budget),
       note: g.note,
       handover: g.handover,
+      gifts: g.gifts,
+      motto: g.motto,
+      // A group from before this could be said: Secretly is how Wichteln usually goes.
+      sender: g.sender ?? 'secret',
       selfAdd: g.selfAdd,
     };
     editing = true;
@@ -331,8 +335,11 @@
 
   async function saveEdit(e: SubmitEvent) {
     e.preventDefault();
-    if (!edit.name.trim() || !edit.party || Number.isNaN(editCents)) return say(t('new.fix'));
-    const body = { ...edit, budget: editCents };
+    const junk = edit.gifts === 'junk';
+    if (!edit.name.trim() || !edit.party || (!junk && Number.isNaN(editCents)) || (edit.gifts === 'motto' && !edit.motto.trim())) return say(t('new.fix'));
+    // Schrottwichteln shows no budget, but keeps the one set, for a way back.
+    const { budget: _typed, ...rest } = edit;
+    const body = junk ? rest : { ...rest, budget: editCents };
     if (await act(editButton, () => post(`/h/${key}/settings`, body))) {
       editing = false;
       say(t('edit.saved'), 'ok');
@@ -446,6 +453,7 @@
       code: t('log.code'),
       rekey: t('log.rekey'),
       recover: t('log.recover'),
+      rules: t('log.rules'),
     };
     return words[l.t] ?? l.t;
   };
@@ -650,7 +658,7 @@
                   {:else}
                     <th scope="col">{t('col.joined')}</th>
                     <th scope="col">{t('col.handover')}</th>
-                    <th scope="col">{t('col.wishes')}</th>
+                    {#if g.gifts !== 'junk'}<th scope="col">{t('col.wishes')}</th>{/if}
                   {/if}
                   {#if inside}<th scope="col">{t('col.address')}</th>{/if}
                   <th scope="col"><span class="vh">{t('col.actions')}</span></th>
@@ -675,7 +683,7 @@
                     {:else}
                       <td><span class="mk" class:on={p.joined}></span><span class="vh">{p.joined ? t('yes') : t('no')}</span></td>
                       <td class="small">{p.joined ? handoverWord(p.handover) : '–'}</td>
-                      <td class="small">{p.joined ? (p.wishes ? t('yes') : t('no')) : '–'}</td>
+                      {#if g.gifts !== 'junk'}<td class="small">{p.joined ? (p.wishes ? t('yes') : t('no')) : '–'}</td>{/if}
                     {/if}
                     {#if inside}<td class="small addr">{pi?.handover === 'post' ? pi.address || t('person.noAddress') : '–'}</td>{/if}
                     <td class="act">
@@ -718,6 +726,7 @@
           <div class="sec-h"><h3>{t('event.title')}</h3><span class="sp"></span><ewo-button size="sm" variant="quiet" onclick={openEdit}>{t('edit.open')}</ewo-button></div>
           <Event group={g} />
           <p class="hint">{g.handover === 'post' ? t('edit.handoverPost') : t('edit.handoverParty')}</p>
+          {#if !g.sender}<p class="hint warn-t">{t('gifts.unset')}</p>{/if}
         </section>
 
         <section class="card o-tools">
@@ -788,8 +797,30 @@
       <ewo-field label={t('new.time')} type="time" value={edit.time} hint={t('optional')} onchange={(e) => (edit.time = e.currentTarget.value)} oninput={(e) => (edit.time = e.currentTarget.value)}></ewo-field>
     </div>
     <ewo-field label={t('new.place')} value={edit.place} maxlength="120" hint={t('optional')} oninput={(e) => (edit.place = e.currentTarget.value)}></ewo-field>
-    <ewo-field label={t('new.budget')} placeholder="25€" value={edit.budget} inputmode="decimal" hint={t('new.budgetHint')} error={Number.isNaN(editCents) ? t('new.need.budget') : ''} oninput={(e) => (edit.budget = e.currentTarget.value)}></ewo-field>
+    {#if edit.gifts !== 'junk'}
+      <ewo-field label={t('new.budget')} placeholder="25€" value={edit.budget} inputmode="decimal" hint={t('new.budgetHint')} error={Number.isNaN(editCents) ? t('new.need.budget') : ''} oninput={(e) => (edit.budget = e.currentTarget.value)}></ewo-field>
+    {/if}
     <ewo-field label={t('new.note')} value={edit.note} multiline rows="3" autogrow maxlength="600" hint={t('optional')} oninput={(e) => (edit.note = e.currentTarget.value)}></ewo-field>
+    <div class="fld">
+      <span class="lbl">{t('gifts.kind')}</span>
+      <ewo-segmented stretch label={t('gifts.kind')} value={edit.gifts} onchange={(e) => (edit.gifts = e.detail.value as Gifts)}>
+        <option value="classic">{t('gifts.classic')}</option>
+        <option value="motto">{t('gifts.motto')}</option>
+        <option value="junk">{t('gifts.junk')}</option>
+      </ewo-segmented>
+      <p class="hint">{t(`gifts.${edit.gifts}Hint`)}</p>
+    </div>
+    {#if edit.gifts === 'motto'}
+      <ewo-field label={t('gifts.mottoLabel')} placeholder={t('gifts.mottoPh')} value={edit.motto} maxlength="80" required error={edit.motto.trim() ? '' : t('gifts.needMotto')} oninput={(e) => (edit.motto = e.currentTarget.value)}></ewo-field>
+    {/if}
+    <div class="fld">
+      <span class="lbl">{t('gifts.sender')}</span>
+      <ewo-segmented stretch label={t('gifts.sender')} value={edit.sender} onchange={(e) => (edit.sender = e.detail.value as Sender)}>
+        <option value="secret">{t('gifts.secret')}</option>
+        <option value="named">{t('gifts.named')}</option>
+      </ewo-segmented>
+      <p class="hint">{t(`gifts.${edit.sender}Hint`)}</p>
+    </div>
     <div class="fld">
       <span class="lbl">{t('new.handover')}</span>
       <ewo-segmented stretch label={t('new.handover')} value={edit.handover} onchange={(e) => (edit.handover = e.detail.value as 'party' | 'post')}>
@@ -957,6 +988,10 @@
     align-items: center;
     gap: 10px;
     min-width: 0;
+  }
+
+  .warn-t {
+    color: var(--m-warn);
   }
 
   .vcard {

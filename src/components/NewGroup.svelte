@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import Header from './Header.svelte';
-  import { post } from '../lib/api.ts';
+  import { post, type Gifts, type Sender } from '../lib/api.ts';
   import { act, say } from '../lib/ui.svelte.ts';
   import { remember } from '../lib/known.svelte.ts';
   import { go } from '../lib/router.svelte.ts';
@@ -21,6 +21,9 @@
   let joins = $state(true);
   let names = $state('');
   let handover = $state<'party' | 'post'>('party');
+  let gifts = $state<Gifts>('classic');
+  let motto = $state('');
+  let sender = $state<Sender>('secret');
   let shape = $state<'chain' | 'any'>('chain');
   let moment = $state<'quiet' | 'live'>('quiet');
   let selfAdd = $state(true);
@@ -50,7 +53,8 @@
     name: !name.trim() ? t('new.need.name') : '',
     party: !party ? t('new.need.party') : party < today() ? t('err.party') : '',
     host: !host.trim() ? t('new.need.host') : '',
-    budget: Number.isNaN(cents) ? t('new.need.budget') : '',
+    budget: gifts !== 'junk' && Number.isNaN(cents) ? t('new.need.budget') : '',
+    motto: gifts === 'motto' && !motto.trim() ? t('gifts.needMotto') : '',
     code: code.trim().length < 6 ? t('new.need.code') : '',
   });
   const valid = $derived(Object.values(errors).every((e) => !e));
@@ -73,9 +77,12 @@
           party,
           time,
           place,
-          budget: cents,
+          budget: gifts === 'junk' || Number.isNaN(cents) ? null : cents,
           note,
           handover,
+          gifts,
+          motto,
+          sender,
           shape,
           moment,
           selfAdd,
@@ -109,7 +116,9 @@
         <ewo-field label={t('new.time')} type="time" value={time} hint={t('optional')} oninput={(e) => (time = value(e))} onchange={(e) => (time = value(e))}></ewo-field>
       </div>
       <ewo-field label={t('new.place')} placeholder={t('new.placePh')} value={place} maxlength="120" hint={t('optional')} oninput={(e) => (place = value(e))}></ewo-field>
-      <ewo-field label={t('new.budget')} placeholder="25€" value={budget} inputmode="decimal" hint={t('new.budgetHint')} error={show('budget')} oninput={(e) => (budget = value(e))}></ewo-field>
+      {#if gifts !== 'junk'}
+        <ewo-field label={t('new.budget')} placeholder="25€" value={budget} inputmode="decimal" hint={t('new.budgetHint')} error={show('budget')} oninput={(e) => (budget = value(e))}></ewo-field>
+      {/if}
       <ewo-field label={t('new.note')} placeholder={t('new.notePh')} value={note} multiline rows="3" autogrow maxlength="600" hint={t('optional')} oninput={(e) => (note = value(e))}></ewo-field>
       {#if deleted}<p class="hint">{t('new.deleted', { date: deleted })}</p>{/if}
     </section>
@@ -120,6 +129,38 @@
       <ewo-switch row checked={joins} onchange={(e) => (joins = e.detail.checked)}>{t('new.joins')}<span slot="hint">{t('new.joinsHint')}</span></ewo-switch>
       <ewo-field label={t('new.names')} placeholder={t('new.namesPh')} value={names} multiline rows="6" autogrow hint={t('new.namesHint', { n: count })} oninput={(e) => (names = value(e))}></ewo-field>
       <ewo-switch row checked={selfAdd} onchange={(e) => (selfAdd = e.detail.checked)}>{t('new.selfAdd')}<span slot="hint">{t('new.selfAddHint')}</span></ewo-switch>
+    </section>
+
+    <section class="card">
+      <h3>{t('gifts.title')}</h3>
+      <div class="fld">
+        <span class="lbl">{t('gifts.kind')}</span>
+        <ewo-segmented stretch label={t('gifts.kind')} value={gifts} onchange={(e) => (gifts = e.detail.value as Gifts)}>
+          <option value="classic">{t('gifts.classic')}</option>
+          <option value="motto">{t('gifts.motto')}</option>
+          <option value="junk">{t('gifts.junk')}</option>
+        </ewo-segmented>
+        <p class="hint">{t(`gifts.${gifts}Hint`)}</p>
+      </div>
+      {#if gifts === 'motto'}
+        <ewo-field label={t('gifts.mottoLabel')} placeholder={t('gifts.mottoPh')} value={motto} maxlength="80" required error={show('motto')} oninput={(e) => (motto = value(e))}></ewo-field>
+      {/if}
+      <div class="fld">
+        <span class="lbl">{t('gifts.sender')}</span>
+        <ewo-segmented stretch label={t('gifts.sender')} value={sender} onchange={(e) => (sender = e.detail.value as Sender)}>
+          <option value="secret">{t('gifts.secret')}</option>
+          <option value="named">{t('gifts.named')}</option>
+        </ewo-segmented>
+        <p class="hint">{t(`gifts.${sender}Hint`)}</p>
+      </div>
+      <div class="fld">
+        <span class="lbl">{t('new.handover')}</span>
+        <ewo-segmented stretch label={t('new.handover')} value={handover} onchange={(e) => (handover = e.detail.value as typeof handover)}>
+          <option value="party">{t('handover.party')}</option>
+          <option value="post">{t('handover.post')}</option>
+        </ewo-segmented>
+        <p class="hint">{t('new.handoverHint')}</p>
+      </div>
     </section>
 
     <section class="card">
@@ -139,14 +180,6 @@
           <option value="live">{t('draw.live')}</option>
         </ewo-segmented>
         <p class="hint">{moment === 'quiet' ? t('draw.quietHint') : t('draw.liveHint')}</p>
-      </div>
-      <div class="fld">
-        <span class="lbl">{t('new.handover')}</span>
-        <ewo-segmented stretch label={t('new.handover')} value={handover} onchange={(e) => (handover = e.detail.value as typeof handover)}>
-          <option value="party">{t('handover.party')}</option>
-          <option value="post">{t('handover.post')}</option>
-        </ewo-segmented>
-        <p class="hint">{t('new.handoverHint')}</p>
       </div>
     </section>
 

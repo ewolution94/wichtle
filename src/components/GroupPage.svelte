@@ -9,6 +9,7 @@
   import Header from './Header.svelte';
   import Village, { type Unit } from './Village.svelte';
   import Event from './Event.svelte';
+  import Rules from './Rules.svelte';
   import Gone from './Gone.svelte';
   import Practice from './Practice.svelte';
   import { post, type GroupView, type Roll } from '../lib/api.ts';
@@ -102,6 +103,7 @@
           <h1 class="disp">{view.group.name}</h1>
           <p class="meta">{meta(view.group)}</p>
         </div>
+        <Rules group={view.group} />
         <Village {units} label={t('village.label')} compact />
         <div class="card"><Event group={view.group} /></div>
       </div>

@@ -12,6 +12,7 @@
   import Door from './Door.svelte';
   import Arch from './Arch.svelte';
   import Event from './Event.svelte';
+  import Rules from './Rules.svelte';
   import Gone from './Gone.svelte';
   import Practice from './Practice.svelte';
   import WishList from './WishList.svelte';
@@ -35,6 +36,7 @@
 
   let recipient = $state<Recipient | null>(null);
   let wishesChanged = $state(false);
+  let rulesChanged = $state(false);
   let revealing = $state(false);
   let ready = $state(false);
   let posted = $state(false);
@@ -74,9 +76,11 @@
     if (revealing) return;
     revealing = true;
     try {
-      const res = await post<{ recipient: Recipient; wishesChanged: boolean; ready: boolean; posted: boolean }>(`/p/${key}/reveal`);
+      const res = await post<{ recipient: Recipient; wishesChanged: boolean; rulesChanged: boolean; ready: boolean; posted: boolean }>(`/p/${key}/reveal`);
       recipient = res.recipient;
       wishesChanged = res.wishesChanged;
+      // Said once: the next reveal (a reload) counts this one as having looked.
+      rulesChanged = res.rulesChanged;
       ready = res.ready;
       posted = res.posted;
     } catch (error) {
@@ -156,10 +160,13 @@
   // ---- where this person stands: the step line and the one thing to do now ----
 
   const inDraw = $derived(!!view?.group.drawn && !!me?.inDraw);
+  // Schrottwichteln: nobody wishes for anything; "rather not" stays.
+  const junk = $derived(view?.group.gifts === 'junk');
+  const motto = $derived(view?.group.gifts === 'motto' ? view.group.motto : '');
   const byPost = $derived(recipient?.handover === 'post');
   const pnow = $derived.by(() => {
     if (!view || !me) return 0;
-    if (!view.group.drawn) return me.wishes.length ? 2 : 1;
+    if (!view.group.drawn) return junk || me.wishes.length ? 2 : 1;
     if (!me.inDraw) return 2;
     if (!recipient) return 3;
     if (!ready) return 4;
@@ -169,7 +176,9 @@
     if (!view || !me) return [];
     return [
       { label: t('pstep.name') },
-      { label: t('pstep.wishes'), sub: me.wishes.length ? t('pstep.wishesN', { n: me.wishes.length }) : t('optional') },
+      junk
+        ? { label: t('pstep.not'), sub: me.not.length ? t('pstep.wishesN', { n: me.not.length }) : t('optional') }
+        : { label: t('pstep.wishes'), sub: me.wishes.length ? t('pstep.wishesN', { n: me.wishes.length }) : t('optional') },
       { label: t('pstep.draw'), sub: view.group.drawn ? '' : host },
       { label: t('pstep.door') },
       { label: t('pstep.gift'), sub: recipient ? t('pstep.for', { name: recipient.name }) : '' },
@@ -179,7 +188,14 @@
   const giftTitle = $derived(!recipient ? '' : !ready ? t('pnow.gift', { name: recipient.name }) : byPost ? (posted ? t('pnow.posted', { name: recipient.name }) : t('pnow.post', { name: recipient.name })) : t('pnow.bring'));
   const giftBody = $derived.by(() => {
     if (!view || !recipient) return '';
-    const parts = [recipient.budget !== null ? t('pnow.budget', { price: price(recipient.budget) }) : '', byPost ? t('pnow.byPost') : t('pnow.atParty', { date: day(view.group.party) }), t('me.onlyYou')];
+    const sender = view.group.sender === 'named' ? t('pnow.named') : view.group.sender === 'secret' ? (byPost ? t('pnow.secretPost') : t('pnow.secret')) : '';
+    const parts = [
+      junk ? t('pnow.junk') : motto ? t('pnow.motto', { motto }) : '',
+      recipient.budget !== null ? t('pnow.budget', { price: price(recipient.budget) }) : '',
+      byPost ? t('pnow.byPost') : t('pnow.atParty', { date: day(view.group.party) }),
+      sender,
+      t('me.onlyYou'),
+    ];
     return parts.filter(Boolean).join(' ');
   });
 
@@ -206,6 +222,7 @@
 
     <h1 class="vh">{recipient ? t('me.youGive', { name: recipient.name }) : `${t('me.hi', { name: me.name })}: ${view.group.name}`}</h1>
     <Steps label={t('pstep.label')} items={psteps} now={pnow} />
+    <Rules group={view.group} />
 
     <div class="cols">
       <div class="left">
@@ -222,9 +239,12 @@
               <div class="rbody">
                 <Now title={giftTitle}>
                   <p class="body">{giftBody}</p>
+                  {#if rulesChanged}<div class="banner">{t('me.rulesChanged', { host })}</div>{/if}
                   {#if wishesChanged}<div class="banner">{t('me.wishesChanged', { name: recipient.name })}</div>{/if}
-                  <h3 class="sub-h">{t('me.wishesOf', { name: recipient.name })}</h3>
-                  {#if recipient.wishes.length}<WishList wishes={recipient.wishes} />{:else}<p class="hint">{t('me.noWishes', { name: recipient.name })}</p>{/if}
+                  {#if !junk}
+                    <h3 class="sub-h">{t('me.wishesOf', { name: recipient.name })}</h3>
+                    {#if recipient.wishes.length}<WishList wishes={recipient.wishes} />{:else}<p class="hint">{t('me.noWishes', { name: recipient.name })}</p>{/if}
+                  {/if}
                   {#if recipient.not.length}<p class="pn"><b>{t('me.not')}:</b> {recipient.not.join(' · ')}</p>{/if}
                   {#if byPost}
                     <h3 class="sub-h">{t('me.byPost', { name: recipient.name })}</h3>
@@ -249,9 +269,9 @@
           <Now title={t('pnow.out')}>
             <p class="body">{t('me.notInDraw')}</p>
           </Now>
-        {:else if !me.wishes.length}
+        {:else if !junk && !me.wishes.length}
           <Now title={t('pnow.wishes')}>
-            <p class="body">{t('pnow.wishesBody', { host, joined, all: view.people.length })}</p>
+            <p class="body">{motto ? `${t('pnow.wishesMotto', { motto })} ` : ''}{t('pnow.wishesBody', { host, joined, all: view.people.length })}</p>
             <div class="acts"><ewo-button variant="primary" size="lg" onclick={() => (editing = true)}>{t('pnow.wishesAdd')}</ewo-button></div>
           </Now>
         {:else}
@@ -263,10 +283,12 @@
 
       <div class="right">
         <section class="sec mine">
-          <div class="sec-h"><h2 class="disp">{t('me.mineTitle')}</h2><ewo-button size="sm" onclick={() => (editing = true)}>{t('me.edit')}</ewo-button></div>
+          <div class="sec-h"><h2 class="disp">{junk ? t('me.mineJunk') : t('me.mineTitle')}</h2><ewo-button size="sm" onclick={() => (editing = true)}>{t('me.edit')}</ewo-button></div>
           <dl class="sum">
-            <dt>{t('me.sumWishes')}</dt>
-            <dd>{#if me.wishes.length}<WishList wishes={me.wishes} />{:else}<span class="hint">{t('me.noneYet')}</span>{/if}</dd>
+            {#if !junk}
+              <dt>{t('me.sumWishes')}</dt>
+              <dd>{#if me.wishes.length}<WishList wishes={me.wishes} />{:else}<span class="hint">{t('me.noneYet')}</span>{/if}</dd>
+            {/if}
             <dt>{t('me.not')}</dt>
             <dd>{#if me.not.length}{me.not.join(' · ')}{:else}<span class="hint">{t('me.noneYet')}</span>{/if}</dd>
             <dt>{t('me.handover')}</dt>
@@ -315,14 +337,18 @@
   </main>
 
   <!-- My wishes, rather-nots and how my gift reaches me: each saved as it changes, and says so -->
-  <ewo-sheet open={editing} label={t('me.editTitle')} oncancel={closeEdit} onclose={closeEdit}>
-    <span slot="heading" class="disp sheet-h">{t('me.editTitle')}</span>
+  <ewo-sheet open={editing} label={junk ? t('me.mineJunk') : t('me.editTitle')} oncancel={closeEdit} onclose={closeEdit}>
+    <span slot="heading" class="disp sheet-h">{junk ? t('me.mineJunk') : t('me.editTitle')}</span>
     <div class="edit">
-      <section class="sec">
-        <div class="sec-h"><h2>{t('me.wishes')}</h2>{@render state('wishes')}</div>
-        <p class="hint">{t('me.wishesHint')}</p>
-        <WishList wishes={me.wishes} edit onchange={wishes} />
-      </section>
+      {#if junk}
+        <p class="hint">{t('me.junkNoWishes')}</p>
+      {:else}
+        <section class="sec">
+          <div class="sec-h"><h2>{t('me.wishes')}</h2>{@render state('wishes')}</div>
+          <p class="hint">{motto ? t('me.wishesMottoHint', { motto }) : t('me.wishesHint')}</p>
+          <WishList wishes={me.wishes} edit onchange={wishes} />
+        </section>
+      {/if}
 
       <section class="sec">
         <div class="sec-h"><h2>{t('me.not')}</h2>{@render state('not')}</div>
