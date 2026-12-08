@@ -19,6 +19,9 @@
   import { t } from '../lib/i18n.svelte.ts';
   import { dayOf, day, price } from '../lib/format.ts';
 
+  // The plus in "Add my name": a Folio button's start slot (the svg's slot attribute isn't typed in Svelte's markup).
+  const PLUS = '<svg slot="start" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+
   let { key }: { key: string } = $props();
 
   const data = new Loader<GroupView>(`/g/${key}`, key);
@@ -122,7 +125,7 @@
               <ewo-button bind:this={joinButton} type="submit" variant="primary">{t('group.join')}</ewo-button>
             </form>
           {:else}
-            <button type="button" class="plain miss" onclick={() => (missing = true)}>{t('group.missing')}</button>
+            <ewo-button class="add" onclick={() => (missing = true)}>{@html PLUS}{t('group.missing')}</ewo-button>
           {/if}
         {:else}
           <p class="hint">{t('group.askHost', { name: view.group.host || t('group.theHost') })}</p>
@@ -279,16 +282,13 @@
     font-weight: 500;
   }
 
-  .miss,
-  .hostlink {
+  .add {
     justify-self: start;
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--m-accent);
-    padding: 4px 0;
   }
 
   .hostlink {
+    justify-self: start;
+    padding: 4px 0;
     font-size: 13.5px;
     font-weight: 500;
     color: var(--m-ink-3);

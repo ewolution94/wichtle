@@ -193,7 +193,7 @@ const tests = {
     await until(async () => !(await other.getByRole('button', { name: /^Ben/ }).isDisabled()), 'Ben free again');
 
     // Someone missing adds themselves.
-    await other.getByRole('button', { name: "My name isn't there" }).click();
+    await other.getByRole('button', { name: 'Add my name' }).click();
     await field(other, 'Your name').fill('Elif');
     await other.getByRole('button', { name: 'Join', exact: true }).click();
     await other.waitForURL(/\/p\//);
