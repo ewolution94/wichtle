@@ -1,8 +1,8 @@
-import { EwoElement as e, css as t, define as n, reducedMotion as r } from "./base.js";
-import { lockScroll as i } from "./scroll-lock.js";
-import { lastInputWasKey as a, letGo as o, openerNow as s, returnFocus as c, trackInput as l } from "./modal-focus.js";
+import { EwoElement as e, css as t, define as n, pageLanguage as r, reducedMotion as i } from "./base.js";
+import { lockScroll as a } from "./scroll-lock.js";
+import { lastInputWasKey as o, letGo as s, openerNow as c, returnFocus as l, trackInput as u } from "./modal-focus.js";
 //#region packages/elements/src/sheet.ts
-var u = t`
+var d = t`
   :host { display: contents; }
 
   dialog {
@@ -88,6 +88,31 @@ var u = t`
   @media (max-width: 719px) { header { touch-action: none; } }
   @media (min-width: 720px) { header { padding-top: var(--ewo-space-5); } }
   .heading { flex: 1; min-width: 0; font-size: var(--ewo-text-lg); font-weight: 600; }
+  /* A page (setPage), its classes named apart (Playwright's selectors pierce shadow roots, and an
+     app's tests ask for .page or .line): the way back and the page's title stand in for the heading slot. */
+  .heading.drill-paged > slot, .drill[hidden] { display: none; }
+  .drill { display: flex; align-items: center; gap: 10px; }
+  .drill-titles { display: grid; min-width: 0; }
+  .drill h2 { margin: 0; font: inherit; overflow-wrap: anywhere; }
+  /* It takes the focus when its page opens, for screen readers; it isn't a control. */
+  .drill h2:focus { outline: none; }
+  .drill-line { font-size: var(--ewo-text-xs); font-weight: 400; color: var(--ewo-fg-2); }
+  .drill-line:empty { display: none; }
+  /* The close button's round, on the other side, in a 40 px target. */
+  .drill-back { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin: -4px 0 -4px -4px; border-radius: 50%; color: var(--ewo-fg-2); }
+  .drill-back::before { content: ''; grid-area: 1 / 1; width: 32px; height: 32px; border-radius: 50%; background: var(--ewo-fill-2); }
+  .drill-back svg { grid-area: 1 / 1; position: relative; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  @media (hover: hover) and (pointer: fine) {
+    .drill-back:hover { color: var(--ewo-fg); }
+    .drill-back:hover::before { background: var(--ewo-fill-3); }
+  }
+  /* setPage's turn: the heading slides in from the right going in, from the left coming back. */
+  @media (prefers-reduced-motion: no-preference) {
+    .heading.drill-turn { animation: turn-in 200ms var(--ewo-ease, ease-out); }
+    .heading.drill-turn.drill-backwards { animation-name: turn-back; }
+  }
+  @keyframes turn-in { from { opacity: 0; translate: 24px 0; } }
+  @keyframes turn-back { from { opacity: 0; translate: -24px 0; } }
   .close {
     display: grid;
     place-items: center;
@@ -118,8 +143,8 @@ var u = t`
     dialog:not(.with-footer) .body { padding-bottom: calc(env(safe-area-inset-bottom) + 76px); }
     footer { padding-bottom: calc(env(safe-area-inset-bottom) + 76px); }
   }
-`, d = class extends e {
-	static styles = [u];
+`, f = class extends e {
+	static styles = [d];
 	static observedAttributes = ["open", "label"];
 	#e;
 	#t = !1;
@@ -128,24 +153,28 @@ var u = t`
 	#i = 0;
 	#a = null;
 	constructor() {
-		super(), this.root.innerHTML = "\n      <dialog part=\"dialog\" tabindex=\"-1\" autofocus>\n        <div class=\"grip\" part=\"grip\" aria-hidden=\"true\"><span></span></div>\n        <header part=\"header\">\n          <div class=\"heading\"><slot name=\"heading\"></slot></div>\n          <button class=\"close\" part=\"close\" type=\"button\" aria-label=\"Close\">\n            <svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M4 4l8 8M12 4l-8 8\"/></svg>\n          </button>\n        </header>\n        <div class=\"body\" part=\"body\"><slot></slot></div>\n        <footer part=\"footer\"><slot name=\"footer\"></slot></footer>\n      </dialog>";
+		super(), this.root.innerHTML = "\n      <dialog part=\"dialog\" tabindex=\"-1\" autofocus>\n        <div class=\"grip\" part=\"grip\" aria-hidden=\"true\"><span></span></div>\n        <header part=\"header\">\n          <div class=\"heading\">\n            <slot name=\"heading\"></slot>\n            <div class=\"drill\" part=\"page\" hidden>\n              <button class=\"drill-back\" part=\"back\" type=\"button\">\n                <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/></svg>\n              </button>\n              <div class=\"drill-titles\"><h2 part=\"page-title\" tabindex=\"-1\"></h2><span class=\"drill-line\" part=\"page-line\"></span></div>\n            </div>\n          </div>\n          <button class=\"close\" part=\"close\" type=\"button\" aria-label=\"Close\">\n            <svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M4 4l8 8M12 4l-8 8\"/></svg>\n          </button>\n        </header>\n        <div class=\"body\" part=\"body\"><slot></slot></div>\n        <footer part=\"footer\"><slot name=\"footer\"></slot></footer>\n      </dialog>";
 		let e = this.#e = this.root.querySelector("dialog");
-		e.addEventListener("cancel", (e) => {
-			e.preventDefault(), this.#o();
+		e.addEventListener("cancel", (t) => {
+			t.target === e && (t.preventDefault(), this.#o());
+		}), e.addEventListener("close", (t) => {
+			t.target === e && this.isConnected && this.open && !this.#t && this.#s();
 		}), e.addEventListener("click", (t) => {
 			t.target === e && this.#o();
 		}), e.addEventListener("animationend", (t) => {
 			this.#t && t.target === e && this.#c();
-		}), this.root.querySelector(".close").addEventListener("click", () => this.#o());
-		let t = this.root.querySelector("footer"), n = t.querySelector("slot");
-		n.addEventListener("slotchange", () => {
-			let r = n.assignedElements().length > 0;
-			t.classList.toggle("has", r), e.classList.toggle("with-footer", r);
+		}), this.root.querySelector(".close").addEventListener("click", () => this.#o()), this.root.querySelector(".drill-back").addEventListener("click", (e) => this.emit("back", { key: e.detail === 0 }));
+		let t = this.root.querySelector(".heading");
+		t.addEventListener("animationend", (e) => e.target === t && t.classList.remove("drill-turn", "drill-backwards"));
+		let n = this.root.querySelector("footer"), r = n.querySelector("slot");
+		r.addEventListener("slotchange", () => {
+			let t = r.assignedElements().length > 0;
+			n.classList.toggle("has", t), e.classList.toggle("with-footer", t);
 		});
-		let r = matchMedia("(max-width: 719px)");
+		let i = matchMedia("(max-width: 719px)");
 		for (let t of this.root.querySelectorAll(".grip, header")) {
 			t.addEventListener("pointerdown", (n) => {
-				n.pointerType !== "mouse" && r.matches && (n.composedPath()[0].closest?.("button, a, input, select, textarea, label, [contenteditable]") || (this.#r = n.clientY, e.classList.add("dragging"), t.setPointerCapture(n.pointerId)));
+				n.pointerType !== "mouse" && i.matches && (n.composedPath()[0].closest?.("button, a, input, select, textarea, label, [contenteditable]") || (this.#r = n.clientY, e.classList.add("dragging"), t.setPointerCapture(n.pointerId)));
 			}), t.addEventListener("pointermove", (t) => {
 				e.classList.contains("dragging") && (this.#i = Math.max(0, t.clientY - this.#r), e.style.setProperty("--drag", `${this.#i}px`));
 			});
@@ -156,7 +185,7 @@ var u = t`
 		}
 	}
 	connectedCallback() {
-		l(), this.#s();
+		u(), this.#s();
 	}
 	disconnectedCallback() {
 		this.#d();
@@ -176,33 +205,40 @@ var u = t`
 	close() {
 		this.open = !1;
 	}
+	setPage(e, t = {}) {
+		let n = this.root.querySelector(".heading"), i = this.root.querySelector(".drill"), a = i.querySelector("h2");
+		n.classList.toggle("drill-paged", !!e), i.hidden = !e, a.textContent = e?.title ?? "", i.querySelector(".drill-line").textContent = e?.line ?? "", i.querySelector(".drill-back").setAttribute("aria-label", e?.back ?? (r() === "de" ? "Zurück" : "Back")), t.turn && (n.classList.remove("drill-turn", "drill-backwards"), n.offsetWidth, n.classList.add("drill-turn"), n.classList.toggle("drill-backwards", t.turn === "back")), e && t.focus && a.focus({ preventScroll: !0 });
+	}
+	toTop() {
+		this.root.querySelector(".body").scrollTo(0, 0);
+	}
 	#o() {
-		this.emit("cancel", void 0, !0) && this.close();
+		this.emit("cancel", void 0, !0) ? this.close() : this.#e.style.setProperty("--drag", "0px");
 	}
 	#s() {
 		let e = this.#e;
-		if (this.open && !e.open) this.#t = !1, e.classList.remove("closing"), e.style.setProperty("--drag", "0px"), l(), this.#a = s(), e.showModal(), this.#n ??= i();
+		if (this.open && !e.open) this.#t = !1, e.classList.remove("closing"), e.style.setProperty("--drag", "0px"), u(), this.#a = c(), e.showModal(), this.#n ??= a();
 		else if (!this.open && e.open && !this.#t) {
-			if (r()) return this.#c();
+			if (i()) return this.#c();
 			this.#t = !0, e.classList.add("closing"), setTimeout(() => this.#t && this.#c(), 450);
 		}
 	}
 	#c() {
 		this.#t = !1, this.#e.classList.remove("closing");
-		let e = !a();
+		let e = !o();
 		e && this.#l(), this.#e.open && this.#e.close(), this.#u(e), this.#d(), this.emit("close");
 	}
 	#l() {
-		o(this, this.root, this.#e);
+		s(this, this.root, this.#e);
 	}
 	#u(e) {
 		let t = this.#a;
-		this.#a = null, c(t, this.#e, e);
+		this.#a = null, l(t, this.#e, e);
 	}
 	#d() {
 		this.#n?.(), this.#n = void 0;
 	}
 };
-n("ewo-sheet", d);
+n("ewo-sheet", f);
 //#endregion
-export { d as EwoSheet };
+export { f as EwoSheet };

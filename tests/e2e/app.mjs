@@ -57,7 +57,7 @@ export default {
     },
   ],
 
-  // The people's table scrolls sideways inside its card on a phone (on the user's list: plans/app-sweep/wichtle.md).
+  // The people's table scrolls sideways inside its card on a phone (a tap on the row opens what Edit opens).
   layoutSkip: ['.o-people table *'],
 
   tests: {
@@ -152,6 +152,61 @@ export default {
       }
       await page.waitForTimeout(2300);
       assert.deepEqual((await t.data.get(`/p/${ben}`)).me.wishes.map((w) => w.t), ['Socks', 'A candle', 'Tea']);
+    },
+    "a tap on a person's row opens the person, Edit out of sight or not": async (t) => {
+      const { host } = await t.data.make();
+      const page = await t.page({ ...t.PHONE, hasTouch: true });
+      await page.goto(`${t.base}/h/${host}`);
+      const row = page.locator('.o-people tbody tr', { hasText: 'Carla' });
+      await row.locator('.pen').waitFor();
+      await row.getByText('Carla').tap();
+      const name = page.getByLabel('Name', { exact: false }).filter({ visible: true });
+      await page.getByRole('button', { name: /remove/i }).filter({ visible: true }).first().waitFor();
+      assert.equal(await name.last().inputValue(), 'Carla');
+      await page.keyboard.press('Escape');
+      await page.locator('ewo-sheet[open]').waitFor({ state: 'detached' });
+      await row.getByRole('button', { name: 'Edit' }).click();
+      await page.locator('ewo-sheet[open]').waitFor({ state: 'attached' });
+    },
+    "the party's details: a tap outside asks before it drops what was typed": async (t) => {
+      const { host } = await t.data.make();
+      const page = await t.page(t.PHONE);
+      await page.goto(`${t.base}/h/${host}`);
+      const open = () => page.locator('.o-party').getByRole('button', { name: 'Edit' }).click();
+      const place = field(page, 'Where');
+      const gone = () => page.locator('ewo-sheet[open]').waitFor({ state: 'detached', timeout: 3000 });
+      const outside = () => page.mouse.click(195, 12);
+      await open();
+      await place.waitFor();
+      await page.waitForTimeout(400);
+      await outside(); // nothing changed: it just closes
+      await gone();
+      await page.waitForTimeout(500);
+      await open();
+      await place.fill('The rooftop');
+      await outside();
+      await page.getByRole('button', { name: 'Keep editing' }).click();
+      assert.equal(await place.inputValue(), 'The rooftop');
+      // Escape again and again: the browser closes the dialog itself at some point, the words stay.
+      for (let i = 0; i < 5; i++) await page.keyboard.press('Escape').then(() => page.waitForTimeout(120));
+      const keep = page.getByRole('button', { name: 'Keep editing' });
+      if (await keep.isVisible()) await keep.click();
+      assert.equal(await place.inputValue(), 'The rooftop');
+      // Dragged down by its grip, it asks and slides back up.
+      const grip = await page.evaluate(() => { const s = [...document.querySelectorAll('ewo-sheet[open]')].at(-1); const b = s.shadowRoot.querySelector('.grip').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+      await page.evaluate(({ x, y }) => {
+        const g = [...document.querySelectorAll('ewo-sheet[open]')].at(-1).shadowRoot.querySelector('.grip');
+        g.setPointerCapture = () => {};
+        for (const [type, dy] of [['pointerdown', 0], ['pointermove', 200], ['pointerup', 200]]) g.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: 5, clientX: x, clientY: y + dy, bubbles: true, composed: true }));
+      }, grip);
+      await keep.waitFor();
+      await page.waitForTimeout(500);
+      assert.ok(await page.evaluate(() => [...document.querySelectorAll('ewo-sheet[open]')].at(-1).shadowRoot.querySelector('dialog').getBoundingClientRect().bottom <= innerHeight + 1), 'the sheet stays down');
+      await page.getByRole('button', { name: 'Close without saving' }).click();
+      await gone();
+      await page.waitForTimeout(500);
+      await open();
+      assert.equal(await place.inputValue(), 'The kitchen');
     },
     'a wish typed without a connection stays on screen and is sent once there is one': async (t) => {
       t.quiet(/\/me|ERR_FAILED|Load failed|access control/);

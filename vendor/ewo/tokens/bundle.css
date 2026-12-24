@@ -264,6 +264,27 @@
      palette Gingerbread (2026-11-04). */
   --ewo-project-wichtle:   light-dark(#86491f, #dba26e);
   --ewo-project-wichtle-2: light-dark(#ad2329, #ffb84d);
+  /* Werkling: the Tower's brick orange (a day on campus), and the blue of a remote day, from its
+     pixel look */
+  --ewo-project-werkling:   light-dark(#b24a00, #ffa14d);
+  --ewo-project-werkling-2: light-dark(#2f5fb3, #8fb1f2);
+  /* Continuum: the marquee's amber over a night cinema, and the blue of a screen in the dark, from
+     look A */
+  --ewo-project-continuum:   light-dark(#9c4f12, #f4a259);
+  --ewo-project-continuum-2: light-dark(#2f4f91, #93b4ff);
+  /* Arcanum: the wax of its seal, and the look's softer ink as the second. */
+  --ewo-project-arcanum:   light-dark(#8e2b26, #b5423a);
+  --ewo-project-arcanum-2: light-dark(#675f54, #a39c8f);
+  /* Grundriss: the red correction pencil on an architect's plan, with the biro blue beside it */
+  --ewo-project-taeterle:   light-dark(#ad3320, #ef8873);
+  --ewo-project-taeterle-2: light-dark(#2f5d7c, #8fb6cf);
+  /* Mememaker: the orange its deck opens on, with the cat's yellow beside it */
+  --ewo-project-mememaker:   light-dark(#b93c0f, #ff8a5f);
+  --ewo-project-mememaker-2: light-dark(#8a6200, #ffc83d);
+  /* Rewind: monochrome itself (each app's own colour marks its place on the ruler); the ice blue of its
+     icon, deeper on light, with the icon's orange edge beside it */
+  --ewo-project-rewind:   light-dark(#1f6a8c, #a4c8df);
+  --ewo-project-rewind-2: light-dark(#c8401f, #ff7d60);
 }
 
 [data-ewo-project='clinch']  { --ewo-accent: var(--ewo-project-clinch);  --ewo-accent-2: var(--ewo-project-clinch-2); }
@@ -293,6 +314,12 @@
 [data-ewo-project='linea'] { --ewo-accent: var(--ewo-project-linea); --ewo-accent-2: var(--ewo-project-linea-2); }
 [data-ewo-project='dashboard'] { --ewo-accent: var(--ewo-project-dashboard); --ewo-accent-2: var(--ewo-project-dashboard-2); }
 [data-ewo-project='wichtle'] { --ewo-accent: var(--ewo-project-wichtle); --ewo-accent-2: var(--ewo-project-wichtle-2); }
+[data-ewo-project='werkling'] { --ewo-accent: var(--ewo-project-werkling); --ewo-accent-2: var(--ewo-project-werkling-2); }
+[data-ewo-project='continuum'] { --ewo-accent: var(--ewo-project-continuum); --ewo-accent-2: var(--ewo-project-continuum-2); }
+[data-ewo-project='arcanum'] { --ewo-accent: var(--ewo-project-arcanum); --ewo-accent-2: var(--ewo-project-arcanum-2); }
+[data-ewo-project='taeterle'] { --ewo-accent: var(--ewo-project-taeterle); --ewo-accent-2: var(--ewo-project-taeterle-2); }
+[data-ewo-project='mememaker'] { --ewo-accent: var(--ewo-project-mememaker); --ewo-accent-2: var(--ewo-project-mememaker-2); }
+[data-ewo-project='rewind'] { --ewo-accent: var(--ewo-project-rewind); --ewo-accent-2: var(--ewo-project-rewind-2); }
 [data-ewo-project='cantina'],
 [data-ewo-project='census'],
 [data-ewo-project='landing'] { --ewo-accent: var(--ewo-fg-2); --ewo-accent-2: var(--ewo-fg); }

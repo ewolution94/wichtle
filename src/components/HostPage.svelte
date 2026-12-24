@@ -10,7 +10,7 @@
   everyone draws again.
 -->
 <script lang="ts">
-  import { onMount, onDestroy, untrack } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import Header from './Header.svelte';
   import Village, { type Unit } from './Village.svelte';
   import Event from './Event.svelte';
@@ -156,6 +156,12 @@
   function openPerson(p: HostPerson) {
     person = p;
     renameTo = p.name;
+  }
+
+  /** A tap on the row, but not on what's a control itself, and not the end of selecting a name. */
+  function tapRow(e: MouseEvent, p: HostPerson) {
+    if ((e.target as Element).closest('a, button, ewo-button') || !getSelection()?.isCollapsed) return;
+    openPerson(p);
   }
 
   async function rename(e: SubmitEvent) {
@@ -320,6 +326,18 @@
   let edit = $state({ name: '', party: '', time: '', place: '', budget: '', note: '', handover: 'post' as 'party' | 'post', gifts: 'classic' as Gifts, motto: '', sender: 'secret' as Sender, selfAdd: true });
   let editButton: HTMLElement | undefined = $state();
   const editCents = $derived(parseBudget(edit.budget));
+  /** The details as they were when the sheet opened, and whether it's asking before it drops a change. */
+  let editWas = '';
+  let leaving = $state(false);
+  let stayButton: HTMLElement | undefined = $state();
+
+  /** A tap outside, Escape, the cross or a drag: with something changed, the sheet stays and asks. */
+  function leaveEdit(e: CustomEvent) {
+    if (!leaving && JSON.stringify(edit) === editWas) return void (editing = false);
+    e.preventDefault();
+    leaving = !leaving;
+    if (leaving) void tick().then(() => stayButton?.focus());
+  }
 
   function openEdit() {
     if (!g) return;
@@ -337,6 +355,8 @@
       sender: g.sender ?? 'secret',
       selfAdd: g.selfAdd,
     };
+    editWas = JSON.stringify(edit);
+    leaving = false;
     editing = true;
   }
 
@@ -676,10 +696,12 @@
               <tbody>
                 {#each view.people as p (p.id)}
                   {@const pi = inside?.people.find((x) => x.id === p.id)}
-                  <tr>
+                  <!-- On a phone Edit is out of sight, so a tap anywhere on the row opens the same; the keyboard has Edit. -->
+                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+                  <tr onclick={(e) => tapRow(e, p)}>
                     <th scope="row">
                       <span class="pn">
-                        {p.name}
+                        <span>{p.name}<svg class="pen" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16.5 4.5a1.8 1.8 0 0 1 2.6 0l.4.4a1.8 1.8 0 0 1 0 2.6L9 18z" /></svg></span>
                         {#if p.host}<span class="tag">{t('host.tag')}</span>{/if}
                         {#if p.dummy}<span class="tag dummy">{t('practice.dummy')}</span>{/if}
                       </span>
@@ -797,9 +819,16 @@
 </ewo-sheet>
 
 <!-- The party's details -->
-<ewo-sheet open={editing} label={t('edit.title')} oncancel={() => (editing = false)} onclose={() => (editing = false)}>
-  <span slot="heading" class="disp sheet-h">{t('edit.title')}</span>
-  <form class="form" onsubmit={saveEdit} novalidate>
+<ewo-sheet open={editing} label={t('edit.title')} oncancel={leaveEdit} onclose={() => (editing = leaving = false)}>
+  <span slot="heading" class="disp sheet-h">{leaving ? t('edit.leaveTitle') : t('edit.title')}</span>
+  {#if leaving}
+    <div class="form">
+      <p>{t('edit.leaveBody')}</p>
+      <ewo-button bind:this={stayButton} variant="primary" stretch onclick={() => (leaving = false)}>{t('edit.stay')}</ewo-button>
+      <ewo-button variant="danger" stretch onclick={() => (editing = false)}>{t('edit.leave')}</ewo-button>
+    </div>
+  {/if}
+  <form class="form" class:away={leaving} onsubmit={saveEdit} novalidate>
     <ewo-field label={t('new.name')} value={edit.name} maxlength="60" required oninput={(e) => (edit.name = e.currentTarget.value)}></ewo-field>
     <div class="two">
       <ewo-field label={t('new.date')} type="date" min={edit.party && edit.party < today() ? edit.party : today()} value={edit.party} required onchange={(e) => (edit.party = e.currentTarget.value)} oninput={(e) => (edit.party = e.currentTarget.value)}></ewo-field>
@@ -1054,6 +1083,24 @@
     min-width: 160px;
   }
 
+  tbody tr {
+    cursor: pointer;
+  }
+
+  .pen {
+    display: none;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: var(--m-ink-3);
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+  }
+
+  .form.away {
+    display: none;
+  }
+
   td.act {
     text-align: end;
     white-space: nowrap;
@@ -1248,6 +1295,14 @@
   }
 
   /* One column: the next step, the village, the short cards and the tools, then the list of everyone. */
+  @media (max-width: 719px) {
+    .pen {
+      display: inline-block;
+      margin-left: 7px;
+      vertical-align: -2px;
+    }
+  }
+
   @media (max-width: 959px) {
     .cols {
       display: flex;

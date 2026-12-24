@@ -114,6 +114,8 @@ jobs:
               res.writeHead(404).end();
             }).listen(7798);
           " &
+          # The server asks again only after 15 s when the stand-in isn't up yet, so wait for it.
+          for _ in $(seq 1 20); do curl -s -o /dev/null http://127.0.0.1:7798/ && break; sleep 0.25; done
           export WICHTLE_DATA=$(mktemp -d)
           DASHBOARD_URL=http://127.0.0.1:7798 PORT=7797 node server/server.mjs &
           for _ in $(seq 1 20); do curl -sf http://127.0.0.1:7797/healthz && break; sleep 0.5; done

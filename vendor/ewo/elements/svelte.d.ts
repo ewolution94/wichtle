@@ -6,7 +6,7 @@
 // listens for the element's own change event.
 
 import type { HTMLAttributes } from 'svelte/elements';
-import type { EwoBadge, EwoButton, EwoField, EwoReorder, EwoTileGrid, EwoTable, EwoEmblem, EwoEmblemMaker, EwoEmpty, EwoGuide, EwoHalftone, EwoSegmented, EwoSettingsBasics, EwoSettingsButton, EwoSheet, EwoSkeleton, EwoSlotReel, EwoSlider, EwoConnection, EwoSwitch, EwoThemeToggle, EwoTicks, EwoToaster, LanguageChoice, SegmentedOption, SettingsThemeChoice, Tick, Tiles } from './index';
+import type { EwoBadge, EwoButton, EwoChoice, ChoiceOption, EwoColourPicker, ColourSwatch, EwoField, EwoReorder, EwoTileGrid, EwoTable, EwoEmblem, EwoEmblemMaker, EwoEmpty, EwoGuide, EwoHalftone, EwoTour, EwoTourOffer, EwoSegmented, EwoSettingsBasics, EwoSettingsButton, EwoSettingsSections, EwoSheet, EwoSkeleton, EwoSlotReel, EwoSlider, EwoConnection, EwoSwitch, EwoThemeToggle, EwoTicks, EwoToaster, LanguageChoice, SegmentedOption, SettingsThemeChoice, Tick, Tiles } from './index';
 
 type Handler<E, D> = (event: CustomEvent<D> & { currentTarget: E }) => void;
 
@@ -24,6 +24,22 @@ declare module 'svelte/elements' {
       onchange?: Handler<EwoSegmented, { value: string }>;
       oninput?: Handler<EwoSegmented, { value: string }>;
     };
+    'ewo-choice': Omit<HTMLAttributes<EwoChoice>, 'onchange' | 'oninput'> & {
+      value?: string;
+      values?: string[];
+      options?: ChoiceOption[];
+      label?: string;
+      name?: string;
+      multiple?: boolean;
+      max?: number | string;
+      layout?: 'row' | 'wrap' | 'stack';
+      tone?: 'neutral' | 'accent';
+      size?: 'md' | 'sm';
+      required?: boolean;
+      disabled?: boolean;
+      onchange?: Handler<EwoChoice, { value: string; values: string[] }>;
+      oninput?: Handler<EwoChoice, { value: string; values: string[] }>;
+    };
     'ewo-slider': Omit<HTMLAttributes<EwoSlider>, 'onchange' | 'oninput'> & {
       value?: number;
       min?: number;
@@ -40,6 +56,16 @@ declare module 'svelte/elements' {
       format?: ((value: number) => string) | null;
       onchange?: Handler<EwoSlider, { value: number }>;
       oninput?: Handler<EwoSlider, { value: number }>;
+    };
+    'ewo-colour-picker': Omit<HTMLAttributes<EwoColourPicker>, 'onchange' | 'oninput'> & {
+      value?: string;
+      label?: string;
+      name?: string;
+      nofield?: boolean;
+      disabled?: boolean;
+      swatches?: ColourSwatch[] | null;
+      onchange?: Handler<EwoColourPicker, { value: string }>;
+      oninput?: Handler<EwoColourPicker, { value: string }>;
     };
     'ewo-switch': Omit<HTMLAttributes<EwoSwitch>, 'onchange'> & {
       checked?: boolean;
@@ -115,7 +141,9 @@ declare module 'svelte/elements' {
     'ewo-ticks': HTMLAttributes<EwoTicks> & { ticks?: Tick[]; states?: string; label?: string; start?: string; end?: string };
     'ewo-toaster': HTMLAttributes<EwoToaster> & { position?: 'bottom' | 'top' };
     'ewo-connection': HTMLAttributes<EwoConnection> & { state?: 'connecting' | 'reconnecting' | 'online'; 'connecting-label'?: string; 'reconnecting-label'?: string; 'back-label'?: string };
-    'ewo-sheet': Omit<HTMLAttributes<EwoSheet>, 'oncancel' | 'onclose'> & { open?: boolean; label?: string; wide?: boolean; placement?: 'center' | 'top'; oncancel?: Handler<EwoSheet, void>; onclose?: Handler<EwoSheet, void> };
+    'ewo-sheet': Omit<HTMLAttributes<EwoSheet>, 'oncancel' | 'onclose'> & { open?: boolean; label?: string; wide?: boolean; placement?: 'center' | 'top'; oncancel?: Handler<EwoSheet, void>; onclose?: Handler<EwoSheet, void>; onback?: Handler<EwoSheet, { key: boolean }> };
+    'ewo-tour': Omit<HTMLAttributes<EwoTour>, 'oncancel' | 'onclose'> & { open?: boolean; label?: string; 'next-label'?: string; 'back-label'?: string; 'done-label'?: string; 'skip-label'?: string; oncancel?: Handler<EwoTour, void>; onclose?: Handler<EwoTour, void>; ondone?: Handler<EwoTour, void>; onstep?: Handler<EwoTour, { index: number; key: string }> };
+    'ewo-tour-offer': HTMLAttributes<EwoTourOffer> & { heading?: string; 'start-label'?: string; 'later-label'?: string; onstart?: Handler<EwoTourOffer, void>; onlater?: Handler<EwoTourOffer, void> };
     'ewo-guide': Omit<HTMLAttributes<EwoGuide>, 'oncancel' | 'onclose'> & { open?: boolean; label?: string; 'next-label'?: string; 'back-label'?: string; 'done-label'?: string; 'skip-label'?: string; oncancel?: Handler<EwoGuide, void>; onclose?: Handler<EwoGuide, void>; ondone?: Handler<EwoGuide, void>; onpage?: Handler<EwoGuide, { index: number }> };
     'ewo-slot-reel': HTMLAttributes<EwoSlotReel> & { rows?: 1 | 3 | '1' | '3'; rest?: number; ontick?: Handler<EwoSlotReel, { index: number }>; onland?: Handler<EwoSlotReel, { index: number }> };
     'ewo-theme-toggle': HTMLAttributes<EwoThemeToggle> & { cycle?: boolean; 'label-light'?: string; 'label-dark'?: string };
@@ -130,6 +158,13 @@ declare module 'svelte/elements' {
       'dark-label'?: string;
       'onlanguage-change'?: Handler<EwoSettingsBasics, { value: LanguageChoice }>;
       'ontheme-change'?: Handler<EwoSettingsBasics, { value: SettingsThemeChoice }>;
+    };
+    'ewo-settings-sections': HTMLAttributes<EwoSettingsSections> & {
+      section?: string;
+      label?: string;
+      'back-label'?: string;
+      'onsection-change'?: Handler<EwoSettingsSections, { section: string }>;
+      'onlayout-change'?: Handler<EwoSettingsSections, { layout: 'list' | 'panes' }>;
     };
     'ewo-emblem': HTMLAttributes<EwoEmblem> & {
       theme?: 'heraldry' | 'doodle' | 'token' | 'tag' | 'agent';
