@@ -4,8 +4,8 @@
 //                                                          → { group, host, me }
 //   GET  /api/live/<key>              server-sent events: v (something changed: fetch again), gone
 //   GET  /api/g/<key>                 the event, the names and who has joined
-//   POST /api/g/<key>/claim           { id }            → { me }    (409 if someone has it)
-//   POST /api/g/<key>/join            { name }          → { me }    (before the draw, if the host allows it)
+//   POST /api/g/<key>/claim           { id, key? }      → { me }    (409 if someone has it)
+//   POST /api/g/<key>/join            { name, key? }    → { me }    (before the draw, if the host allows it)
 //   POST /api/g/<key>/recover         { code }          → { host }  (a new host link; the old one stops)
 //   GET  /api/h/<key>                 the host's view; with a valid `x-unseal` header, every pair and address
 //   POST /api/h/<key>/<action>        settings, add, rename, remove, households, reset, draw, redraw,
@@ -15,7 +15,9 @@
 //   POST /api/p/<key>/reveal                            → the person they drew
 //   POST /api/p/<key>/steps           { ready, posted, arrived }
 //
-// Links are keys: 128 random bits each (learnings/randomness.md), none derived from another. Nothing
+// Links are keys: 128 random bits each (learnings/randomness.md), none derived from another. For a claim, a
+// join and a rekey the page makes the key itself (`key`) and keeps it before it asks, so an answer lost on
+// the way locks nobody out; the same key sent again is the same claim. Nothing
 // secret is ever in a page's HTML or a GET a messenger could fetch for a preview: a claim, an
 // opening and a reveal are POSTs after a tap. The host never sees the pairs or the addresses unless
 // they unseal the group with its code (five tries per 15 minutes, half an hour open, a line in the
@@ -64,6 +66,8 @@ const PRACTICE_TICK = 3000;
 const SWEEP = 3_600_000;
 
 export const newKey = () => randomBytes(16).toString('base64url');
+/** The key a page made for itself, or a fresh one. */
+const proposed = (key) => (typeof key === 'string' && KEY.test(key) ? key : newKey());
 const newId = () => randomBytes(6).toString('base64url');
 
 async function readJson(req, limit = BODY_LIMIT) {
@@ -191,19 +195,21 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
     const t = now();
     const recent = (tries.get(r.id) ?? []).filter((x) => x > t - TRY_WINDOW);
     if (recent.length >= TRIES) throw new HttpError(429, 'tries', { retry: recent[0] + TRY_WINDOW });
+    // Counted when it arrives; a right code clears the count below.
+    recent.push(t);
+    tries.set(r.id, recent);
+    const nth = recent.length;
     let ok = false;
     if (typeof code === 'string' && code.trim().length <= 64) {
       const hash = Buffer.from(await hashCode(code.trim(), r.row.salt), 'hex');
       ok = timingSafeEqual(hash, Buffer.from(r.row.hash, 'hex'));
     }
     if (!ok) {
-      recent.push(t);
-      tries.set(r.id, recent);
-      if (recent.length >= TRIES) {
+      if (nth === TRIES) {
         log(r.row.doc, 'locked', {}, t);
         commit(r);
       }
-      throw new HttpError(403, 'code', { left: TRIES - recent.length });
+      throw new HttpError(403, 'code', { left: TRIES - nth });
     }
     tries.delete(r.id);
   }
@@ -330,9 +336,11 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
     if (action === 'claim') {
       const p = doc.people.find((x) => x.id === body.id);
       if (!p) throw new HttpError(404, 'no such name');
-      if (p.joinedAt) throw new HttpError(409, 'taken');
+      const me = proposed(body.key);
+      const has = store.key(me);
+      if (has?.grp === r.id && has.person === p.id) return json(res, 200, { me });
+      if (p.joinedAt || has) throw new HttpError(409, 'taken');
       store.dropPersonKeys(r.id, p.id);
-      const me = newKey();
       store.addKey(me, r.id, 'p', p.id);
       p.joinedAt = t;
       // A practice colleague claimed by a real person stops acting on their own.
@@ -342,13 +350,18 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
       return json(res, 200, { me });
     }
     if (action === 'join') {
+      const me = proposed(body.key);
+      const has = store.key(me);
+      if (has) {
+        if (has.grp !== r.id || has.kind !== 'p') throw new HttpError(409, 'taken');
+        return json(res, 200, { me });
+      }
       if (doc.draw || !doc.selfAdd) throw new HttpError(409, 'closed');
       const name = cleanName(body.name);
       if (doc.people.some((p) => sameName(p.name, name))) throw new HttpError(409, 'exists');
       if (doc.people.length >= LIMITS.people) throw new HttpError(413, 'people');
       const p = person(newId(), name, { joinedAt: t });
       doc.people.push(p);
-      const me = newKey();
       store.addKey(me, r.id, 'p', p.id);
       log(doc, 'join', { n: name }, t);
       commit(r);
@@ -585,8 +598,9 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
         await checkCode(r, body.old);
         const next = cleanCode(body.next);
         const salt = randomBytes(16).toString('hex');
+        const hash = await hashCode(next, salt);
         r.row.salt = salt;
-        r.row.hash = await hashCode(next, salt);
+        r.row.hash = hash;
         store.setCode(r.id, salt, r.row.hash);
         // Whoever had the old code open loses it.
         for (const [k, v] of tokens) if (v.grp === r.id) tokens.delete(k);
@@ -595,7 +609,8 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
         return json(res, 200, { ok: true });
       }
       case 'rekey': {
-        const host = newKey();
+        const host = proposed(body.key);
+        if (store.key(host)) throw new HttpError(409, 'taken');
         store.rekeyHost(r.id, host);
         for (const s of [...r.streams]) {
           if (s.kind !== 'h') continue;
@@ -640,6 +655,7 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
     const body = await readJson(req);
     const t = now();
     const me = doc.people.find((p) => p.id === found.person);
+    if (!me) throw new HttpError(404, 'gone');
     if (action === 'me') {
       const details = cleanDetails(body);
       const before = JSON.stringify([me.handover, me.address, me.wishes, notsOf(me)]);
@@ -660,7 +676,7 @@ export function createApi({ store, now = Date.now, random = randomInt, timers = 
       me.changedAt = null;
       if (visible) commit(r);
       else saveQuietly(r);
-      return json(res, 200, { recipient: recipientView(doc, recipient), wishesChanged, rulesChanged: rulesWereChanged, ready: !!me.ready, posted: !!recipient.posted });
+      return json(res, 200, { recipient: recipientView(doc, recipient), wishesChanged, rulesChanged: rulesWereChanged, openedAt: me.openedAt, ready: !!me.ready, posted: !!recipient.posted });
     }
     if (action === 'steps') {
       if (!doc.draw || !(me.id in doc.draw.pairs)) throw new HttpError(409, 'not drawn');

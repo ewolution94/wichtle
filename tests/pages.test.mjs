@@ -49,3 +49,10 @@ test("no page's HTML carries a drawn name, a wish or an address", async () => {
   server.closeAllConnections();
   server.close();
 });
+
+test("a group's name is taken letter for letter, dollar signs and all", () => {
+  const api = { page: () => ({ name: "$10 & $& Party $'", practice: false }) };
+  const { html } = render(TEMPLATE, `/g/${'a'.repeat(22)}`, 'de', { api, origin: 'https://wichtle.ewolution.cloud' });
+  assert.match(html, /<title>\$10 &amp; \$&amp; Party \$&#39; · Wichtle<\/title>/);
+  assert.match(html, /og:title" content="\$10 &amp; \$&amp; Party \$&#39; · Wichtle"/);
+});

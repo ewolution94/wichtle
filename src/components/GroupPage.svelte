@@ -15,6 +15,7 @@
   import { post, type GroupView, type Roll } from '../lib/api.ts';
   import { Loader } from '../lib/loader.svelte.ts';
   import { byGroup, remember } from '../lib/known.svelte.ts';
+  import { newKey, obtain, recovered, trying } from '../lib/links.ts';
   import { go, link } from '../lib/router.svelte.ts';
   import { act, say } from '../lib/ui.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
@@ -27,6 +28,17 @@
 
   const data = new Loader<GroupView>(`/g/${key}`, key);
   onMount(() => data.start());
+
+  // A name claimed here whose answer never came: this device has the key, so the person is in after all.
+  let looking = false;
+  $effect(() => {
+    if (!view || looking || !trying(key)) return;
+    looking = true;
+    void recovered(key).then((got) => {
+      looking = false;
+      if (got?.kind === 'p' && view) remember({ group: key, me: got.key, meName: got.name, name: view.group.name, party: view.group.party, practice: view.group.practice });
+    });
+  });
 
   const view = $derived(data.view);
   const mine = $derived(byGroup(key));
@@ -48,21 +60,23 @@
   async function claim() {
     if (!picked || !view) return;
     const who = picked;
-    const res = await act(claimButton, () => post<{ me: string }>(`/g/${key}/claim`, { id: who.id }));
+    const me = await act(claimButton, () => obtain({ group: key, kind: 'p', key: newKey(), name: who.name }, (k) => post(`/g/${key}/claim`, { id: who.id, key: k })));
     picked = null;
-    if (!res) return void data.load();
-    remember({ group: key, me: res.me, meName: who.name, name: view.group.name, party: view.group.party, practice: view.group.practice });
-    go(`/p/${res.me}`);
+    if (!me) return void data.load();
+    remember({ group: key, me, meName: who.name, name: view.group.name, party: view.group.party, practice: view.group.practice });
+    go(`/p/${me}`);
   }
 
   async function join(e: SubmitEvent) {
     e.preventDefault();
     if (!view || !newName.trim()) return;
     const name = newName.trim();
-    const res = await act(joinButton, () => post<{ me: string }>(`/g/${key}/join`, { name }));
-    if (!res) return;
-    remember({ group: key, me: res.me, meName: name, name: view.group.name, party: view.group.party, practice: view.group.practice });
-    go(`/p/${res.me}`);
+    const before = trying(key);
+    const own = before?.kind === 'p' && before.name === name ? before.key : newKey();
+    const me = await act(joinButton, () => obtain({ group: key, kind: 'p', key: own, name }, (k) => post(`/g/${key}/join`, { name, key: k })));
+    if (!me) return;
+    remember({ group: key, me, meName: name, name: view.group.name, party: view.group.party, practice: view.group.practice });
+    go(`/p/${me}`);
   }
 
   async function recover(e: SubmitEvent) {

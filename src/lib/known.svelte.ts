@@ -1,5 +1,7 @@
 // The groups this device knows, for the home page: as host (the host link), as a participant (their
-// own link), or both. Only on this device (localStorage); nothing about it reaches the server.
+// own link), or both. Only on this device (localStorage); nothing about it reaches the server. The
+// links are the only way back, and a messenger opens a tab per link: a change goes on top of what the
+// device holds, never the whole list from one tab's memory.
 
 export interface Known {
   group: string;
@@ -16,54 +18,86 @@ import { untrack } from 'svelte';
 
 const KEY = 'wichtle:groups';
 
-function load(): Known[] {
+const words = (x: unknown) => (typeof x === 'string' ? x : '');
+
+/** The stored text as a list the app can trust; null when nothing is there. */
+function read(text: string | null): Known[] | null {
+  if (!text) return null;
   try {
-    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(list) ? list.filter((k) => typeof k?.group === 'string') : [];
+    const raw: unknown = JSON.parse(text);
+    if (!Array.isArray(raw)) return null;
+    const list = new Map<string, Known>();
+    for (const k of raw) {
+      if (typeof k?.group !== 'string') continue;
+      const entry: Known = { group: k.group, name: words(k.name), party: /^\d{4}-\d{2}-\d{2}$/.test(k.party) ? k.party : '', seen: Number(k.seen) || 0 };
+      for (const field of ['host', 'me', 'meName'] as const) if (words(k[field])) entry[field] = k[field];
+      if (k.practice === true) entry.practice = true;
+      list.set(k.group, { ...entry, ...list.get(k.group) });
+    }
+    return [...list.values()];
   } catch {
-    return [];
+    return null;
   }
 }
 
-export const known = $state<{ list: Known[] }>({ list: load() });
+function stored(): Known[] | null {
+  try {
+    return read(localStorage.getItem(KEY));
+  } catch {
+    return null;
+  }
+}
 
-function save() {
+export const known = $state<{ list: Known[] }>({ list: stored() ?? [] });
+
+type Change = (entry: Known | undefined) => Known | null;
+/** Changes the device hasn't taken yet (a full storage), per group. */
+const unkept = new Map<string, Change[]>();
+
+function apply(list: Known[]) {
+  for (const [group, changes] of unkept)
+    for (const change of changes) {
+      const at = list.findIndex((k) => k.group === group);
+      const next = change(list[at]);
+      if (!next) at >= 0 && list.splice(at, 1);
+      else if (at >= 0) list[at] = next;
+      else list.unshift(next);
+    }
+  known.list = list;
+}
+
+function change(group: string, make: Change) {
+  const before = stored() ?? ($state.snapshot(known.list) as Known[]);
+  unkept.set(group, [...(unkept.get(group) ?? []), make]);
+  apply(before);
   try {
     localStorage.setItem(KEY, JSON.stringify(known.list));
+    unkept.clear();
   } catch {}
 }
+
+addEventListener('storage', (event) => {
+  if (event.key === KEY) apply(read(event.newValue) ?? []);
+});
 
 /** Adds what's new about a group (a key, its name), keeping the rest. Pages call it from effects:
  *  it reads the list without subscribing to it. */
 export function remember(entry: Partial<Known> & { group: string }) {
-  untrack(() => keep(entry));
-}
-
-function keep(entry: Partial<Known> & { group: string }) {
-  const at = known.list.findIndex((k) => k.group === entry.group);
-  const clean = Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined));
-  const next: Known = { name: '', party: '', ...(at >= 0 ? known.list[at] : {}), ...clean, seen: Date.now() } as Known;
-  if (at >= 0) known.list[at] = next;
-  else known.list.unshift(next);
-  save();
+  const news = Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined));
+  untrack(() => change(entry.group, (old) => ({ name: '', party: '', ...old, ...news, seen: Date.now() }) as Known));
 }
 
 /** Drops one key from a group's entry (it stopped working), or the whole entry. */
 export function forget(group: string, which?: 'host' | 'me') {
-  untrack(() => drop(group, which));
-}
-
-function drop(group: string, which?: 'host' | 'me') {
-  const at = known.list.findIndex((k) => k.group === group);
-  if (at < 0) return;
-  if (which) {
-    const entry = { ...known.list[at] };
-    delete entry[which];
-    if (which === 'me') delete entry.meName;
-    if (entry.host || entry.me) known.list[at] = entry;
-    else known.list.splice(at, 1);
-  } else known.list.splice(at, 1);
-  save();
+  untrack(() =>
+    change(group, (old) => {
+      if (!old || !which) return null;
+      const entry = { ...old };
+      delete entry[which];
+      if (which === 'me') delete entry.meName;
+      return entry.host || entry.me ? entry : null;
+    }),
+  );
 }
 
 export const byGroup = (group: string) => known.list.find((k) => k.group === group);

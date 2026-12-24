@@ -612,3 +612,44 @@ test('the live stream says when something changed, and when a link stops working
   assert.deepEqual(events, ['v', 'v', 'gone']);
   controller.abort();
 });
+
+test('guesses sent all at once count one by one: five tries, however they arrive', async () => {
+  const { group, host } = await make();
+  const answers = await Promise.all(Array.from({ length: 30 }, (_, i) => post(`/api/g/${group}/recover`, { code: `guess-${i}` })));
+  assert.equal(answers.filter((r) => r.status === 403).length, 5);
+  assert.equal(answers.filter((r) => r.status === 429).length, 25);
+  assert.equal((await post(`/api/h/${host}/unseal`, { code: 'tannenbaum' })).status, 429);
+});
+
+test('a claim, a join and a new host link sent twice (the first answer got lost) are one', async () => {
+  const { group, host } = await make();
+  const key = 'k'.repeat(21) + 'A';
+  const ben = (await get(`/api/g/${group}`)).people.find((p) => p.name === 'Ben');
+  for (let i = 0; i < 2; i++) assert.deepEqual(await (await post(`/api/g/${group}/claim`, { id: ben.id, key })).json(), { me: key });
+  assert.equal((await post(`/api/g/${group}/claim`, { id: ben.id, key: 'z'.repeat(21) + 'A' })).status, 409);
+  // The same key can't be put to anyone else, and a key that isn't one is ignored.
+  const carla = (await get(`/api/g/${group}`)).people.find((p) => p.name === 'Carla');
+  assert.equal((await post(`/api/g/${group}/claim`, { id: carla.id, key })).status, 409);
+  const { me } = await (await post(`/api/g/${group}/claim`, { id: carla.id, key: 'short' })).json();
+  assert.match(me, /^[\w-]{22}$/);
+  const own = 'j'.repeat(21) + 'A';
+  for (let i = 0; i < 2; i++) assert.deepEqual(await (await post(`/api/g/${group}/join`, { name: 'Zoe', key: own })).json(), { me: own });
+  assert.equal((await get(`/api/g/${group}`)).people.filter((p) => p.name === 'Zoe').length, 1);
+  const next = 'h'.repeat(21) + 'A';
+  assert.deepEqual(await (await post(`/api/h/${host}/rekey`, { key: next })).json(), { host: next });
+  assert.equal((await get(`/api/h/${next}`)).kind, 'h');
+});
+
+test('a person removed while their page was sending gets "gone", not a server error', async () => {
+  const { group, host } = await make();
+  const ben = (await get(`/api/g/${group}`)).people.find((p) => p.name === 'Ben');
+  const { me } = await (await post(`/api/g/${group}/claim`, { id: ben.id })).json();
+  const { port } = server.address();
+  const slow = http.request({ port, path: `/api/p/${me}/me`, method: 'POST', headers: { 'content-type': 'application/json' } });
+  const answered = new Promise((resolve, reject) => slow.on('response', (r) => resolve(r.statusCode)).on('error', reject));
+  slow.write('{"wishes":');
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal((await post(`/api/h/${host}/remove`, { id: ben.id })).status, 200);
+  slow.end('[]}');
+  assert.equal(await answered, 404);
+});

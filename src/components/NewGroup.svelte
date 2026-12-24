@@ -11,25 +11,64 @@
   import { locale, t } from '../lib/i18n.svelte.ts';
   import { longDay, parseBudget, today } from '../lib/format.ts';
 
-  let name = $state('');
-  let party = $state('');
-  let time = $state('');
-  let place = $state('');
-  let budget = $state('');
-  let note = $state('');
-  let host = $state('');
-  let joins = $state(true);
-  let names = $state('');
-  let handover = $state<'party' | 'post'>('party');
-  let gifts = $state<Gifts>('classic');
-  let motto = $state('');
-  let sender = $state<Sender>('secret');
-  let shape = $state<'chain' | 'any'>('chain');
-  let moment = $state<'quiet' | 'live'>('quiet');
-  let selfAdd = $state(true);
+  const DRAFT = 'wichtle:new';
+  interface Draft {
+    name: string;
+    party: string;
+    time: string;
+    place: string;
+    budget: string;
+    note: string;
+    host: string;
+    joins: boolean;
+    names: string;
+    handover: 'party' | 'post';
+    gifts: Gifts;
+    motto: string;
+    sender: Sender;
+    shape: 'chain' | 'any';
+    moment: 'quiet' | 'live';
+    selfAdd: boolean;
+  }
+  const was: Partial<Draft> = (() => {
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(DRAFT) ?? '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch {
+      return {};
+    }
+  })();
+  let started = false;
+
+  let name = $state(was.name ?? '');
+  let party = $state(was.party ?? '');
+  let time = $state(was.time ?? '');
+  let place = $state(was.place ?? '');
+  let budget = $state(was.budget ?? '');
+  let note = $state(was.note ?? '');
+  let host = $state(was.host ?? '');
+  let joins = $state(was.joins ?? true);
+  let names = $state(was.names ?? '');
+  let handover = $state<'party' | 'post'>(was.handover ?? 'party');
+  let gifts = $state<Gifts>(was.gifts ?? 'classic');
+  let motto = $state(was.motto ?? '');
+  let sender = $state<Sender>(was.sender ?? 'secret');
+  let shape = $state<'chain' | 'any'>(was.shape ?? 'chain');
+  let moment = $state<'quiet' | 'live'>(was.moment ?? 'quiet');
+  let selfAdd = $state(was.selfAdd ?? true);
   let code = $state('');
   let tried = $state(false);
   let button: HTMLElement | undefined = $state();
+
+  // Kept in this tab while it's being typed, all but the code: a phone throws the page away while
+  // somebody copies the names from the chat.
+  $effect(() => {
+    const now = { name, party, time, place, budget, note, host, joins, names, handover, gifts, motto, sender, shape, moment, selfAdd };
+    try {
+      if (started) sessionStorage.removeItem(DRAFT);
+      else sessionStorage.setItem(DRAFT, JSON.stringify(now));
+    } catch {}
+  });
 
   const list = $derived(
     names
@@ -94,6 +133,10 @@
       t('new.starting'),
     );
     if (!made) return;
+    started = true;
+    try {
+      sessionStorage.removeItem(DRAFT);
+    } catch {}
     remember({ group: made.group, host: made.host, me: made.me ?? undefined, meName: joins ? host.trim() : undefined, name: name.trim(), party });
     say(t('new.started'), 'ok');
     go(`/h/${made.host}`, { replace: true });

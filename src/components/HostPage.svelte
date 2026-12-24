@@ -24,6 +24,7 @@
   import { ApiError, post, type Gifts, type HostPerson, type HostView, type LogLine, type Sender } from '../lib/api.ts';
   import { Loader } from '../lib/loader.svelte.ts';
   import { byGroup, byKey, forget, remember } from '../lib/known.svelte.ts';
+  import { newKey, obtain, recovered } from '../lib/links.ts';
   import { go, linkTo } from '../lib/router.svelte.ts';
   import { act, copy, say } from '../lib/ui.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
@@ -53,7 +54,13 @@
   });
   $effect(() => {
     const entry = data.gone ? byKey(key) : null;
-    if (entry?.host === key) forget(entry.group, 'host');
+    if (entry?.host !== key) return;
+    // A new host link was on its way: if it went through, this device has it.
+    void recovered(entry.group).then((got) => {
+      if (got?.kind !== 'h') return forget(entry.group, 'host');
+      remember({ group: entry.group, host: got.key });
+      go(`/h/${got.key}`, { replace: true });
+    });
   });
 
   // ---- the village and households ----
@@ -400,12 +407,14 @@
           label: t('tools.rekeyYes'),
           variant: 'primary',
           run: async (c) => {
-            const res = await act(c, () => post<{ host: string }>(`/h/${key}/rekey`));
-            if (!res || !view) return;
-            remember({ group: view.groupKey, host: res.host });
+            if (!view) return;
+            const group = view.groupKey;
+            const host = await act(c, () => obtain({ group, kind: 'h', key: newKey() }, (k) => post(`/h/${key}/rekey`, { key: k })));
+            if (!host) return;
+            remember({ group, host });
             tool = '';
             say(t('tools.rekeyed'), 'ok');
-            go(`/h/${res.host}`, { replace: true });
+            go(`/h/${host}`, { replace: true });
           },
         },
       ],
@@ -1027,6 +1036,12 @@
   .tag.dummy {
     background: var(--m-sunk);
     color: var(--m-ink-3);
+  }
+
+  /* The words for screen readers stay in their own cell: out of the flow, they made the phone's page wider. */
+  td,
+  th[scope='col']:last-child {
+    position: relative;
   }
 
   td.small {

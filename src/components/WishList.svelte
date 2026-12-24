@@ -8,7 +8,7 @@
   import type { Wish } from '../lib/api.ts';
   import { t } from '../lib/i18n.svelte.ts';
 
-  let { wishes, edit = false, onchange, kind = 'wish' }: { wishes: Wish[]; edit?: boolean; onchange?: (next: Wish[]) => void; kind?: 'wish' | 'not' } = $props();
+  let { wishes, edit = false, onchange, kind = 'wish' }: { wishes: Wish[]; edit?: boolean; onchange?: (next: Wish[]) => Promise<boolean> | void; kind?: 'wish' | 'not' } = $props();
 
   let draft = $state('');
   const MAX = $derived(kind === 'wish' ? 8 : 5);
@@ -28,9 +28,16 @@
     e?.preventDefault();
     const wish = parse(draft);
     if (!wish || wishes.length >= MAX) return;
-    onchange?.([...wishes, wish]);
+    const typed = draft;
     draft = '';
+    // Refused (a link that isn't one): the words are back in the field.
+    void Promise.resolve(onchange?.([...wishes, wish])).then((ok) => {
+      if (ok === false && !draft) draft = typed;
+    });
   }
+
+  /** What's typed and not added yet counts too when the list is closed. */
+  export const flush = () => add();
 
   const host = (url: string) => {
     try {

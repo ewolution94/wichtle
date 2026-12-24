@@ -7,7 +7,7 @@
   from a POST after a tap, never with the page.
 -->
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import Header from './Header.svelte';
   import Door from './Door.svelte';
   import Arch from './Arch.svelte';
@@ -35,6 +35,10 @@
   const me = $derived(view?.me);
 
   let recipient = $state<Recipient | null>(null);
+  /** When the door this page shows was opened (the server's clock). */
+  let openedAt = 0;
+  let alive = true;
+  onDestroy(() => (alive = false));
   let wishesChanged = $state(false);
   let rulesChanged = $state(false);
   let revealing = $state(false);
@@ -69,6 +73,8 @@
       recipient = null;
       return;
     }
+    // Drawn again and opened on another device since: whoever this page shows is the old one.
+    if (recipient && (me.openedAt ?? 0) > openedAt) recipient = null;
     if (!recipient && !revealing && !view.stage) void reveal(false);
   });
 
@@ -76,7 +82,8 @@
     if (revealing) return;
     revealing = true;
     try {
-      const res = await post<{ recipient: Recipient; wishesChanged: boolean; rulesChanged: boolean; ready: boolean; posted: boolean }>(`/p/${key}/reveal`);
+      const res = await post<{ recipient: Recipient; openedAt: number; wishesChanged: boolean; rulesChanged: boolean; ready: boolean; posted: boolean }>(`/p/${key}/reveal`);
+      openedAt = res.openedAt;
       recipient = res.recipient;
       wishesChanged = res.wishesChanged;
       // Said once: the next reveal (a reload) counts this one as having looked.
@@ -87,6 +94,7 @@
       // The arch is still burning on a clock a little behind: try again in a moment.
       if (error instanceof ApiError && error.status === 425) setTimeout(() => void reveal(tapped), 500);
       else if (tapped) say(problem(error));
+      else if (!(error instanceof ApiError)) setTimeout(() => alive && !recipient && void reveal(false), 3000);
     } finally {
       revealing = false;
     }
@@ -148,8 +156,48 @@
     } else void data.load();
   }
 
-  const wishes = (list: Wish[]) => save('wishes', { wishes: list });
-  const nots = (list: Wish[]) => save('not', { not: list.map((w) => w.t) });
+  // The two lists: shown as they are typed, sent one after the other, and again until they arrive.
+  let lists = $state.raw<{ wishes: Wish[] | null; not: Wish[] | null }>({ wishes: null, not: null });
+  let sending: Promise<unknown> = Promise.resolve();
+  function saveList(part: 'wishes' | 'not', list: Wish[]): Promise<boolean> {
+    lists = { ...lists, [part]: list };
+    status[part] = 'saving';
+    const job = sending.then(() => sendList(part, list));
+    sending = job;
+    return job;
+  }
+  async function sendList(part: 'wishes' | 'not', list: Wish[]): Promise<boolean> {
+    for (let i = 0; ; i++) {
+      // A newer list has everything in this one.
+      if (lists[part] !== list || !alive) return true;
+      try {
+        await post(`/p/${key}/me`, part === 'wishes' ? { wishes: list } : { not: list.map((w) => w.t) });
+        break;
+      } catch (error) {
+        const refused = error instanceof ApiError && error.status < 500;
+        if (refused || !i) say(problem(error));
+        if (refused) {
+          if (lists[part] === list) lists = { ...lists, [part]: null };
+          status[part] = '';
+          void data.load();
+          return false;
+        }
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+    await data.load();
+    if (lists[part] === list) {
+      lists = { ...lists, [part]: null };
+      status[part] = 'saved';
+      clearTimeout(timers[part]);
+      timers[part] = setTimeout(() => (status[part] = ''), 2600);
+    }
+    return true;
+  }
+  const wishes = (list: Wish[]) => saveList('wishes', list);
+  const nots = (list: Wish[]) => saveList('not', list);
+  let wishList: WishList | undefined = $state();
+  let notList: WishList | undefined = $state();
   const asWishes = (list: string[]) => list.map((w) => ({ t: w, l: '' }));
   // A host who takes part too, on this device: the tabs to their host page.
   const own = $derived(view ? byGroup(view.groupKey) : undefined);
@@ -204,6 +252,10 @@
   let editing = $state(false);
   function closeEdit() {
     if (addressDirty) void saveAddress();
+    if (editing) {
+      wishList?.flush();
+      notList?.flush();
+    }
     editing = false;
   }
 </script>
@@ -346,13 +398,13 @@
         <section class="sec">
           <div class="sec-h"><h2>{t('me.wishes')}</h2>{@render state('wishes')}</div>
           <p class="hint">{motto ? t('me.wishesMottoHint', { motto }) : t('me.wishesHint')}</p>
-          <WishList wishes={me.wishes} edit onchange={wishes} />
+          <WishList bind:this={wishList} wishes={lists.wishes ?? me.wishes} edit onchange={wishes} />
         </section>
       {/if}
 
       <section class="sec">
         <div class="sec-h"><h2>{t('me.not')}</h2>{@render state('not')}</div>
-        <WishList kind="not" wishes={asWishes(me.not)} edit onchange={nots} />
+        <WishList bind:this={notList} kind="not" wishes={lists.not ?? asWishes(me.not)} edit onchange={nots} />
       </section>
 
       <section class="sec">

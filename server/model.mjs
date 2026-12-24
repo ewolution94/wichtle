@@ -252,6 +252,7 @@ export function personView(doc, row, id, groupKey, stage) {
       wishes: me.wishes,
       not: notsOf(me),
       opened: !!me.openedAt,
+      openedAt: me.openedAt,
       ready: !!me.ready,
       arrived: !!me.arrived,
       // Your gift is on its way: someone posted it, never who.

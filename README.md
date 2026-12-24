@@ -48,6 +48,10 @@ that would be slow (large households). `possible` says before the draw when none
 of more than half the group). `patchOut` and `patchIn` change the fewest draws for a drop-out and a
 late joiner.
 
+For a claim, a join and a new host link the page makes the key itself, keeps it on the device and then
+sends it (`src/lib/links.ts`), so an answer lost on the way locks nobody out. The device's list of links
+(`src/lib/known.svelte.ts`) is changed on top of what's stored, because a messenger opens a tab per link.
+
 Every change sends `v` on the group's stream (`GET /api/live/<key>`, server-sent events), and every
 open page fetches its own view again; `gone` tells them the group was deleted. A live draw is made at
 once and staged by its timestamps, so the host's arch and every person's door open on the same clock.
@@ -62,6 +66,7 @@ npm run check       # svelte-check
 npm test            # unit tests: the draw, the API (an in-memory store, real SSE), the pages, Census's forwarder, Dashboard's manifest and defaults
 npm run test:sim    # the draw's statistics on node:crypto, over many draws
 npm run test:e2e    # Playwright against a fresh production build: every workflow, both languages and themes
+node ../folio/e2e/run.mjs wichtle   # Folio's shared browser checks and tests/e2e/app.mjs, Chromium and WebKit
 npm run build && npm start   # the production server on :8080 (PORT or --port to change it)
 ```
 

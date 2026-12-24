@@ -28,15 +28,15 @@ export function render(html, pathname, lang, { api, origin }) {
     }
   } else if (pathname === '/new') status = 200;
   html = html
-    .replace(/<title>[^<]*<\/title>/, `<title>${escape(title)}</title>`)
-    .replace(/(<meta property="og:title" content=")[^"]*/, `$1${escape(title)}`)
-    .replace(/(<meta property="og:url" content=")[^"]*/, `$1${origin}${escape(pathname)}`)
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${escape(title)}</title>`)
+    .replace(/(<meta property="og:title" content=")[^"]*/, (_, tag) => `${tag}${escape(title)}`)
+    .replace(/(<meta property="og:url" content=")[^"]*/, (_, tag) => `${tag}${origin}${escape(pathname)}`)
     .replace(/<link rel="canonical"[^>]*>\n?\s*/, '')
     .replace('</head>', '  <meta name="robots" content="noindex" />\n  </head>');
   if (description) {
     html = html
-      .replace(/(<meta name="description" content=")[^"]*/, `$1${escape(description)}`)
-      .replace(/(<meta property="og:description" content=")[^"]*/, `$1${escape(description)}`);
+      .replace(/(<meta name="description" content=")[^"]*/, (_, tag) => `${tag}${escape(description)}`)
+      .replace(/(<meta property="og:description" content=")[^"]*/, (_, tag) => `${tag}${escape(description)}`);
   }
   return { status, html };
 }

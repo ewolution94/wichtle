@@ -67,6 +67,8 @@ export interface PersonView extends Common {
     wishes: Wish[];
     not: string[];
     opened: boolean;
+    /** When, by the server's clock: later than this page's own look means someone new. */
+    openedAt: number | null;
     ready: boolean;
     arrived: boolean;
     incoming: boolean;
@@ -162,16 +164,23 @@ export type LiveState = 'connecting' | 'reconnecting' | 'online';
  * The group's stream for a key: `onChange` whenever something changed (and once it's open), `onGone`
  * when the key stops working. EventSource reconnects on its own; the state is for <ewo-connection>.
  */
-export function live(key: string, { onChange, onGone, onState }: { onChange: () => void; onGone: () => void; onState: (s: LiveState) => void }) {
+export function live(key: string, { onChange, onGone, onState, isGone }: { onChange: () => void; onGone: () => void; onState: (s: LiveState) => void; isGone: () => boolean }) {
   let source: EventSource | null = null;
   let closed = false;
   let opened = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  /** When the stream last said anything; the server does every 20 s. */
+  let heard = Date.now();
   const open = () => {
-    if (closed) return;
+    if (closed || isGone()) return;
+    clearTimeout(retry);
+    source?.close();
+    heard = Date.now();
     source = new EventSource(`/api/live/${key}`);
     onState(opened ? 'reconnecting' : 'connecting');
+    source.addEventListener('ping', () => (heard = Date.now()));
     source.addEventListener('v', () => {
+      heard = Date.now();
       opened = true;
       onState('online');
       onChange();
@@ -187,17 +196,25 @@ export function live(key: string, { onChange, onGone, onState }: { onChange: () 
       if (source?.readyState === EventSource.CLOSED) {
         source = null;
         retry = setTimeout(open, 3000);
+        // Says so if the link has stopped working in the meantime.
+        onChange();
       }
     };
   };
   const close = () => {
     closed = true;
     clearTimeout(retry);
+    clearInterval(watch);
     source?.close();
   };
+  // A line can die without the browser noticing (a phone between two networks, a laptop that slept).
+  const silent = () => Date.now() - heard > 50_000;
+  const watch = setInterval(() => silent() && open(), 10_000);
   // Back from the background: the phone may have dropped the stream without saying so.
   const wake = () => {
-    if (document.visibilityState === 'visible' && !closed) onChange();
+    if (document.visibilityState !== 'visible' || closed) return;
+    if (silent()) open();
+    onChange();
   };
   document.addEventListener('visibilitychange', wake);
   open();
