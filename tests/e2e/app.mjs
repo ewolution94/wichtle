@@ -31,6 +31,7 @@ export default {
     await post(`/p/${drawn.me}/reveal`);
     return { post, get, make, claim, idOf, open, drawn, ben };
   },
+  align: ['header .in', 'main'],
   pages: [
     { name: 'home', path: '/', ready: 'main h1' },
     { name: 'new group', path: '/new', ready: 'main form' },
