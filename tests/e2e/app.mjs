@@ -47,6 +47,7 @@ export default {
         { group: drawn?.group ?? 'k', name: 'Office', party: '2027-01-12', me: drawn?.me ?? 'n', meName: 'Anna', seen: 2 },
       ],
       id: (r) => r?.group,
+      told: '.unkept',
       precious: true, // the links are the only way back
       save: async (page, t) => {
         await page.goto(`${t.base}/h/${t.data.open.host}`);
@@ -61,6 +62,18 @@ export default {
   layoutSkip: ['.o-people table *'],
 
   tests: {
+    'a browser that keeps nothing: the host and a person are told, with their link to copy': async (t) => {
+      const page = await t.page(t.PHONE ?? t.DESK);
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'localStorage', { get: () => { throw new DOMException('no', 'SecurityError'); } });
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.copied = text) } });
+      });
+      for (const path of [`/h/${t.data.open.host}`, `/p/${t.data.ben}`]) {
+        await page.goto(t.base + path);
+        await page.getByRole('button', { name: /^(Copy the link|Link kopieren)$/ }).click();
+        await t.until(() => page.evaluate(() => window.copied).then((url) => url === t.base + path), `${path} copied`);
+      }
+    },
     'two tabs: the links to one group stay when the other tab opens another': async (t) => {
       const one = await t.page(t.DESK);
       await one.goto(t.base);

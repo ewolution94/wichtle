@@ -75,6 +75,8 @@
     </section>
   {/if}
 
+  {#if !known.keeps}<p class="hint unkept">{t('unkept.home')}</p>{/if}
+
   <section class="how">
     <h2 class="disp">{t('home.how')}</h2>
     <ol>

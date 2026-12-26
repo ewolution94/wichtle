@@ -48,7 +48,18 @@ function stored(): Known[] | null {
   }
 }
 
-export const known = $state<{ list: Known[] }>({ list: stored() ?? [] });
+/** Whether this browser keeps the list at all (a private window may not). */
+function keeps() {
+  try {
+    localStorage.setItem('wichtle:probe', '1');
+    localStorage.removeItem('wichtle:probe');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const known = $state<{ list: Known[]; keeps: boolean }>({ list: stored() ?? [], keeps: keeps() });
 
 type Change = (entry: Known | undefined) => Known | null;
 /** Changes the device hasn't taken yet (a full storage), per group. */
@@ -73,7 +84,10 @@ function change(group: string, make: Change) {
   try {
     localStorage.setItem(KEY, JSON.stringify(known.list));
     unkept.clear();
-  } catch {}
+    known.keeps = true;
+  } catch {
+    known.keeps = false;
+  }
 }
 
 addEventListener('storage', (event) => {

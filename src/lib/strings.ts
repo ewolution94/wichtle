@@ -10,6 +10,9 @@ const en = {
   no: 'No',
   'copy.link': 'Copy',
   'copy.done': 'Copied',
+  'unkept.link': 'This browser keeps no links. Save this one: it is your only way back to this page.',
+  'unkept.copy': 'Copy the link',
+  'unkept.home': "This browser keeps nothing, so your groups won't be listed here. Save your links yourself.",
   'copy.failed': "This device didn't let us copy: select the text and copy it by hand.",
   'village.label': 'The village: a house per person, its window lit once they have joined',
 
@@ -523,6 +526,9 @@ const de: Partial<Record<keyof typeof en, string>> = {
   no: 'Nein',
   'copy.link': 'Kopieren',
   'copy.done': 'Kopiert',
+  'unkept.link': 'Dieser Browser merkt sich keine Links. Sichere diesen: Er ist dein einziger Weg zurück zu dieser Seite.',
+  'unkept.copy': 'Link kopieren',
+  'unkept.home': 'Dieser Browser merkt sich nichts, deshalb stehen deine Gruppen nicht hier. Sichere deine Links selbst.',
   'copy.failed': 'Dieses Gerät lässt uns nicht kopieren: Markier den Text und kopier ihn von Hand.',
   'village.label': 'Das Dorf: ein Haus pro Person, das Fenster leuchtet, sobald sie dabei ist',
 

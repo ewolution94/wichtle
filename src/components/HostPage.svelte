@@ -26,7 +26,7 @@
   import { byGroup, byKey, forget, remember } from '../lib/known.svelte.ts';
   import { newKey, obtain, recovered } from '../lib/links.ts';
   import { go, linkTo } from '../lib/router.svelte.ts';
-  import { act, copy, say } from '../lib/ui.svelte.ts';
+  import { act, copy, say, tellUnkept } from '../lib/ui.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { clock, day, dayOf, list, parseBudget, price, stamp, today } from '../lib/format.ts';
 
@@ -52,6 +52,8 @@
     remember({ group: view.groupKey, host: key, name: view.group.name, party: view.group.party, practice: view.group.practice });
     document.title = `${view.group.name} · Wichtle`;
   });
+  const here = $derived(!!view);
+  $effect(() => (here ? tellUnkept(`/h/${key}`) : undefined));
   $effect(() => {
     const entry = data.gone ? byKey(key) : null;
     if (entry?.host !== key) return;
@@ -1296,9 +1298,14 @@
 
   /* One column: the next step, the village, the short cards and the tools, then the list of everyone. */
   @media (max-width: 719px) {
+    /* The name keeps the pencil's room beside it, and the pencil takes none of its own: it stays with the last word. */
+    .pn > span:has(> .pen) {
+      padding-right: 22px;
+    }
+
     .pen {
       display: inline-block;
-      margin-left: 7px;
+      margin: 0 -22px 0 7px;
       vertical-align: -2px;
     }
   }

@@ -23,7 +23,7 @@
   import { Loader } from '../lib/loader.svelte.ts';
   import { byGroup, byKey, forget, remember } from '../lib/known.svelte.ts';
   import { linkTo } from '../lib/router.svelte.ts';
-  import { act, copy, problem, say } from '../lib/ui.svelte.ts';
+  import { act, copy, problem, say, tellUnkept } from '../lib/ui.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { day, dayOf, price } from '../lib/format.ts';
 
@@ -61,6 +61,8 @@
       document.title = `${view.group.name} · Wichtle`;
     }
   });
+  const here = $derived(!!view);
+  $effect(() => (here ? tellUnkept(`/p/${key}`) : undefined));
   $effect(() => {
     const entry = data.gone ? byKey(key) : null;
     if (entry) forget(entry.group, 'me');

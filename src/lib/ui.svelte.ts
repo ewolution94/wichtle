@@ -5,6 +5,7 @@ import { track } from '../../vendor/ewo/elements/waiting.js';
 import { toast } from '../../vendor/ewo/elements/toaster.js';
 import { ApiError } from './api.ts';
 import { t, type Key } from './i18n.svelte.ts';
+import { known as groups } from './known.svelte.ts';
 
 export const ui = $state({ settings: false });
 
@@ -49,6 +50,13 @@ export async function act<T>(control: Element | null | undefined, run: () => Pro
 
 export function say(message: string, tone: 'neutral' | 'ok' | 'accent' = 'neutral') {
   toast(message, { tone });
+}
+
+/** For a page whose link is the only way back: says so where the browser doesn't keep it, with the link to
+ *  copy, for as long as the page is open. Call it from an effect. */
+export function tellUnkept(path: string) {
+  if (groups.keeps) return;
+  return toast(t('unkept.link'), { tone: 'bad', duration: 0, action: { label: t('unkept.copy'), run: () => void copy(location.origin + path, t('copy.done')) } });
 }
 
 /** Copies text; on a device that refuses, says so. */
